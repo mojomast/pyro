@@ -1,12 +1,16 @@
 import {MATERIALS} from './workshop.js'
 import {impacts,nearRubble} from './impacts.js'
+import {structure} from './structure.js'
 
 const {abs,min,max,hypot}=Math
 const clamp=(n,a=0,b=1)=>min(b,max(a,n))
 const gap=(a,b)=>hypot(max(0,a.minX-b.maxX,b.minX-a.maxX),max(0,a.minY-b.maxY,b.minY-a.maxY),max(0,a.minZ-b.maxZ,b.minZ-a.maxZ))
 export const distance=(p,a)=>hypot(max(0,p.minX-a.x,a.x-p.maxX),max(0,p.minY-a.y,a.y-p.maxY),max(0,p.minZ-a.z,a.z-p.maxZ))
-export const tools=['torch','hammer','cutter','water']
-export const reach={torch:5.4,hammer:3.75,cutter:4.65,water:7,kick:3.3}
+export const tools=['torch','hammer','cutter','water','winch']
+export const reach={torch:5.4,hammer:3.75,cutter:4.65,water:7,kick:3.3,winch:13}
+export const grabbable=p=>!!(p?.body&&!p.dead&&p.role!=='safe'&&
+  (p.loose||p.role==='pin'||p.role==='support'&&p.cut>=1||
+   ['cell','fuel','sand'].includes(p.role)||p.role==='prop'&&!p.rests))
 // A quick raid is safer. Keeping the frame up leaves more targets for
 // later, higher-paying marks. Only active play after a pickup earns the raise.
 export function bountyValue(s){
@@ -26,7 +30,7 @@ export function createJob(source,site,options={}){
   const dir=site.yaw?-1:1
   const mods=new Set(options.build),stage=options.job||1
   const rain=options.weather==='Rain',style=site.style,twist=options.twist
-  const player={x:site.x,y:1.55,z:site.z+dir*10.9}
+  const player={x:site.x,y:1.55,z:site.z+dir*(options.heavy?14:10.9)}
   const start={...player},events=[],parts=source.map(p=>({...p}))
   for(const [role,u,v] of options.layout||marketLayout()){
     const x=site.x+dir*u,z=site.z+dir*v,h=role==='cell' ? .94 : role==='safe' ? .58 : .46
@@ -38,7 +42,8 @@ export function createJob(source,site,options={}){
   const safes=parts.filter(p=>p.role==='safe')
   const wind=options.wind||{x:1,z:0}
   const s={site:site.name,phase:'case',score:0,bank:0,heat:1,chain:0,best:0,
-    life:100,lost:0,loot:0,lootTotal:safes.length,tool:0,charge:0,prep:3,
+    life:100,lost:0,loot:0,lootTotal:safes.length,tool:options.heavy?4:0,charge:0,prep:3,
+    heavy:!!options.heavy,impacts:0,hooked:null,
     goal:'',outside:true,eligible:false,reason:'',time:0,elapsed:0,streak:0,
     collapsed:false,fire:0,byTool:{},peak:1,prepUsed:0,
     wind:options.windName||'East',seed:options.seed||'MARKET',job:stage,total:options.total||1,
@@ -59,11 +64,13 @@ export function createJob(source,site,options={}){
     }
   }
   const physics=impacts(parts,onContact)
+  const frame=structure(parts,physics,detach,crack)
   let nextSwing=0,nextWater=0,lastHit=-10,nextPulse=5,leanX=0,leanZ=0
   const emit=(type,p,extra)=>events.push({type,p,kind:p?.kind,time:s.time,...extra})
   const playing=()=>s.phase==='live'||s.phase==='warning'
   const finished=()=>s.phase==='escaped'||s.phase==='caught'
   const outside=()=>abs(player.x-site.x)>8.2||abs(player.z-site.z)>7.25
+  const eligible=()=>s.heavy?s.impacts>=2&&s.lost>=2||s.lost>=5:!!(s.loot||s.lost>=5&&(s.entered||s.prepUsed))
   function begin(p){
     if(s.phase!=='case')return
     s.phase='live'
@@ -86,7 +93,7 @@ export function createJob(source,site,options={}){
     }
     // Salvage is the payday. A cascade at the door builds Heat but
     // unmanned destruction alone cannot match a trip through the building.
-    const credit=s.loot||p?.role==='safe'||verb==='cutter'||verb==='water'?1:.35
+    const credit=s.heavy||s.loot||p?.role==='safe'||verb==='cutter'||verb==='water'?1:.35
     const amount=Math.round((base*credit+bounty)*s.heat)
     s.score+=amount
     s.byTool[verb]=(s.byTool[verb]||0)+amount
@@ -94,12 +101,13 @@ export function createJob(source,site,options={}){
   }
   function finish(escaped,reason){
     if(finished())return
+    unhook()
     s.phase=escaped?'escaped':'caught';s.reason=reason
     s.bank=Math.round(s.score*(escaped?1:.12))
     emit(escaped?'escape':'caught',null)
   }
   function escape(){
-    if(playing()&&outside()&&(s.loot||s.lost>=5&&(s.entered||s.prepUsed))){
+    if(playing()&&outside()&&eligible()){
       if(s.lost>=5)award(null,320+300*s.loot,'collapse')
       finish(true,s.lost>=5?'Beat the collapse':'Out alive')
       return true
@@ -122,6 +130,46 @@ export function createJob(source,site,options={}){
     p.origin=verb
     physics.launch(p,dx*speed,up,dz*speed,strike)
     emit('launch',p)
+  }
+  function detach(p,verb='gravity'){
+    if(p.dead||p.loose)return
+    launch(p,0,0,0,0,verb)
+    p.rubble=true
+    emit('shear',p)
+    award(p,80+(p.mass||1)*9,verb)
+    if(p.role==='support')losePier(p)
+  }
+  function hook(p){
+    if(finished()||s.hooked||!grabbable(p)||distance(p,player)>reach.winch)return false
+    begin(p)
+    if(!p.loose){
+      if(p.role==='support'||p.role==='pin')detach(p,'winch')
+      else launch(p,0,0,0,0,'winch')
+    }
+    p.origin='winch'
+    s.hooked=p
+    s.charge=0
+    emit('hook',p)
+    return true
+  }
+  function reel(direction,dt){
+    const p=s.hooked
+    if(!p)return
+    if(p.dead||distance(p,player)>reach.winch+2)return unhook()
+    s.charge=min(1,s.charge+dt/.85)
+    const d=2.85+min(1.8,(p.body.mass-1)*.13)
+    physics.pull(p,{x:player.x+d*direction.x,y:max(1.15,player.y+d*direction.y+.4),z:player.z+d*direction.z})
+  }
+  function unhook(direction){
+    const p=s.hooked
+    if(!p)return
+    if(!p.dead&&direction&&!finished()){
+      physics.cast(p,direction,s.charge)
+      emit('cast',p,{power:s.charge})
+    }
+    physics.pull(null)
+    s.charge=0
+    s.hooked=null
   }
   const falling=[]
   function release(p,x,z,final){
@@ -163,6 +211,10 @@ export function createJob(source,site,options={}){
   }
   function destroy(p,verb){
     if(p.dead)return
+    if(p.key&&!p.loose&&['beam','roof','weight','wall'].includes(p.role)&&p.kind!=='glass'){
+      detach(p,verb)
+      return
+    }
     if(p.role==='safe'){
       if(!p.cracked){
         p.cracked=true;p.origin=verb
@@ -172,6 +224,7 @@ export function createJob(source,site,options={}){
       return
     }
     p.dead=true
+    if(s.hooked===p)unhook()
     physics.remove(p)
     emit('break',p,{hot:p.burning,verb})
     p.burning=false
@@ -184,7 +237,9 @@ export function createJob(source,site,options={}){
     if(style==='storage'&&p.role==='objective'&&p.heat>.7){
       for(const post of supports)if(post.zone===p.zone)crack(post,.32,verb)
     }
-    if(p.role!=='support')return
+    if(p.role==='support')losePier(p)
+  }
+  function losePier(p){
     s.lost++
     s.lastPier={x:p.x,z:p.z}
     if(s.lost>5&&s.phase==='warning'){
@@ -193,7 +248,7 @@ export function createJob(source,site,options={}){
     }
     if(twist===1&&s.phase==='live')s.seconds+=5
     if(mods.has('aftershock'))s.protection=s.time+12
-    if(++lost[p.zone]===2&&s.lost<5)drop(p.zone)
+    if(!frame&&++lost[p.zone]===2&&s.lost<5)drop(p.zone)
     else emit('groan',p)
     if(s.lost>=5)warn()
   }
@@ -244,9 +299,17 @@ export function createJob(source,site,options={}){
     }
   }
   function onContact(p,q,speed,point){
-    if(p.dead||q?.dead||p.cool>s.time)return
-    p.cool=s.time+.17
+    if(p.dead||q?.dead)return
     const verb=p.origin||'kick'
+    if(frame||verb==='winch'){
+      // A glancing floor hit mustn't mask a second collision with a pier.
+      p.cooldowns??=new Map()
+      if(p.cooldowns.get(q)>s.time)return
+      p.cooldowns.set(q,s.time+.17)
+    }else{
+      if(p.cool>s.time)return
+      p.cool=s.time+.17
+    }
     const force=min(1.5,speed/10)
     emit('impact',q||p,{point,power:force,source:p,floor:!q})
     if(finished())return
@@ -255,6 +318,34 @@ export function createJob(source,site,options={}){
       emit('sand',p);destroy(p,verb);return
     }
     if(!q)return
+    // Energy along the contact normal already accounts for both masses.
+    // Count each target once, even if a bouncing wheel hits it repeatedly.
+    if((frame||verb==='winch')&&!q.loose&&!q.cracked){
+      const energy=point.energy
+      const material=q.kind==='glass'?18:q.kind==='wood'?72:145
+      const resistance=q.role==='support'?248:q.role==='pin'?32:material
+      const damage=min(1.5,energy/resistance)*(1+q.heat*.45+q.cut*.8)
+      if(energy>=38&&!q.impactPaid&&(q.key||q.role==='support'||q.role==='safe'||q.role==='wall')){
+        q.impactPaid=true
+        s.impacts++
+        const bonus=min(1200,260+Math.round(energy*1.8))
+        award(q,bonus,verb)
+        emit('slam',q,{energy,point})
+      }
+      if(q.role==='cell'&&energy>80)burn(q,1,verb)
+      if(p.role==='cell'&&energy>80)burn(p,1,verb)
+      if(p.burning||p.vent)burn(q,1.1,verb)
+      if(p.vent)p.vent=min(.12,p.vent)
+      if(q.role==='support'&&damage+q.consumed>=1)detach(q,verb)
+      else crack(q,damage,q.cut>=1?'cutter':verb)
+      // The target was fixed when the solver handled this contact. Give
+      // the newly freed piece a fraction of the incoming normal momentum.
+      if(q.loose&&!q.dead){
+        const transfer=min(10,.82*speed*p.body.mass/(p.body.mass+q.body.mass))
+        physics.launch(q,-point.nx*transfer,-point.ny*transfer,-point.nz*transfer,point)
+      }
+      return
+    }
     if(p.burning||p.vent||verb==='hammer'&&mods.has('brand'))burn(q,1.1,verb)
     if(p.role==='cell'&&p.vent) p.vent=min(.12,p.vent)
     if(q.role==='prop'&&!q.loose&&speed>6)
@@ -274,6 +365,11 @@ export function createJob(source,site,options={}){
         }
       }
     }else if(verb==='cutter'){
+      if(p.role==='pin'){
+        begin(p)
+        crack(p,dt*2.6,'cutter')
+        return true
+      }
       if(p.cut>=1||p.role!=='support'||!s.prep)return false
       p.cut=min(1,p.cut+dt/.8)
       if(p.cut===1){
@@ -299,7 +395,8 @@ export function createJob(source,site,options={}){
         award(p,130,'water');pulse(p,true,'water')
         if(p.role==='safe')crack(p,1,'water')
       }
-    }else{
+    }else if(verb==='kick'||verb==='hammer'){
+      if(frame)begin(p)
       if(s.time<nextSwing)return false
       const kick=verb==='kick',power=kick ? .41 : clamp(charge)
       nextSwing=s.time+(kick ? .44 : .38)
@@ -314,7 +411,7 @@ export function createJob(source,site,options={}){
         if(s.phase==='case'&&p.role==='support')return false
         crack(p,kick&&mods.has('boot')&&p.consumed>.1?1:value,p.cut>=1?'cutter':verb)
       }
-    }
+    }else return false
     return true
   }
   // Moving cash offers give a reason to double back even when the fire
@@ -343,9 +440,10 @@ export function createJob(source,site,options={}){
       }
       return
     }
+    if(frame&&playing())frame.step(dt)
     s.outside=outside()
     if(!s.outside)s.entered=true
-    s.eligible=!!(s.loot||s.lost>=5&&(s.entered||s.prepUsed))
+    s.eligible=eligible()
     let danger=0
     s.fire=0
     scratch.fill(0)
@@ -401,7 +499,7 @@ export function createJob(source,site,options={}){
           s.water=6
           for(const q of parts)if(distance(q,player)<2.6){q.heat=0;q.burning=false;q.wet=1}
         }
-        s.eligible=true
+        s.eligible=eligible()
         award(p,p.value*(s.lastCall?2:1),p.origin);emit('loot',p)
       }
     }
@@ -437,5 +535,5 @@ export function createJob(source,site,options={}){
   function step(dt){
     while(dt>1e-7){const h=min(dt,.05);tick(h);dt-=h}
   }
-  return {s,parts,player,start,site,wind,dir,events,physics,act,step,escape,finished,playing}
+  return {s,parts,player,start,site,wind,dir,events,physics,act,step,escape,finished,playing,hook,reel,unhook}
 }

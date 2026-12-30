@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {jobModel} from './job-model.js'
 import {plan,offers,seedName} from './run.js'
 import {createJob,bountyValue} from './job-sim.js'
-import {nearRubble} from './impacts.js'
+import {nearRubble,castVelocity} from './impacts.js'
 
 const site={name:'Central market',style:'market',x:30,z:17,yaw:Math.PI}
 const source=jobModel(site)
@@ -11,6 +11,81 @@ const market=()=>createJob(source,site)
 const supports=job=>job.parts.filter(p=>p.role==='support')
 const approach=(job,p)=>Object.assign(job.player,{x:p.x,z:p.minZ-.5})
 const seen=(job,type,part)=>job.events.some(e=>e.type===type&&(!part||e.p===part))
+
+test('A charged winch can fire the market tank at a post, with momentum in the sight',()=>{
+  const options=plan('BOLT')[0],job=createJob(source,site,options)
+  const tank=job.parts.find(p=>p.extra&&p.role==='cell')
+  assert.equal(job.hook(supports(job)[0]),false)
+  assert.equal(job.hook(job.parts.find(p=>p.role==='safe')),false)
+  assert.ok(job.hook(tank))
+  const direction={x:.35,y:0,z:Math.sqrt(1-.35**2)}
+  for(let i=0;i<60;i++){job.reel(direction,1/60);job.step(1/60)}
+  assert.equal(job.s.charge,1)
+  assert.ok(tank.y>1.8)
+  const expected=castVelocity(tank.body,direction,1)
+  job.unhook(direction)
+  assert.ok(tank.body.velocity.almostEquals(expected))
+  job.step(1.2)
+  const slam=job.events.find(e=>e.type==='slam')
+  assert.equal(slam.p.role,'support')
+  assert.ok(slam.energy>150&&job.s.byTool.winch>0)
+  assert.equal(job.s.impacts,1)
+  assert.equal(job.escape(),false)
+})
+
+test('Notching frees a post for the winch; cancelling drops it without scoring twice',()=>{
+  const job=market(),p=supports(job)[0]
+  approach(job,p)
+  assert.equal(job.hook(p),false)
+  assert.ok(job.act('cutter',p,.81))
+  assert.ok(job.hook(p))
+  job.unhook()
+  assert.equal(job.s.hooked,null)
+  assert.equal(p.body.velocity.length(),0)
+  assert.equal(job.s.lost,1)
+  p.body.sleep()
+  assert.ok(job.hook(p))
+  job.reel({x:0,y:0,z:1},.1)
+  job.step(.05)
+  assert.ok(p.body.velocity.length()>0)
+  assert.equal(job.s.lost,1)
+})
+
+function specimen(key,role,x,y,width,height,rests='',mass=2){
+  return {key,name:key,kind:'metal',zone:0,role,x,y,z:0,rests,mass,
+    minX:x-width/2,maxX:x+width/2,minY:y-height/2,maxY:y+height/2,minZ:-.25,maxZ:.25}
+}
+const bench=(parts)=>createJob(parts,{x:0,z:0,style:'bridge'},{heavy:true,layout:[]})
+test('A beam pivots around the surviving bearing and tears loose as the end falls',()=>{
+  const job=bench([specimen('a','support',-2,3,.4,6),specimen('b','support',2,3,.4,6),
+    specimen('span','beam',0,6.3,4.4,.6,'a,b',8)])
+  const [a,b,beam]=job.parts
+  approach(job,a)
+  job.act('cutter',a,.81)
+  assert.ok(job.hook(a))
+  job.reel({x:0,y:0,z:-1},.1)
+  job.step(.15)
+  assert.equal(job.physics.joints.get(beam)?.bodyB,b.body)
+  assert.ok(beam.body.angularVelocity.z>0)
+  assert.ok(Number.isFinite(b.stress))
+  job.step(2)
+  assert.equal(job.physics.joints.size,0)
+  assert.ok(beam.y<4)
+})
+
+test('Losing one bearing redistributes load and overloads a previously notched pier',()=>{
+  const job=bench([specimen('a','support',-2,1,.4,2),specimen('b','support',2,1,.4,2),
+    specimen('deck','wall',0,2.3,4.4,.6,'a,b',18)])
+  const [a,b,deck]=job.parts
+  assert.equal(b.load,11)
+  for(const p of [a,b]){approach(job,p);job.act('cutter',p,.81)}
+  job.hook(a)
+  job.step(.05)
+  assert.ok(b.stress>1&&b.load===20)
+  job.step(1.5)
+  assert.ok(b.dead&&deck.loose)
+  assert.equal(job.s.eligible,false)
+})
 
 test('A share link reproduces four different sites, weather, cargo and non-repeating drafts',()=>{
   assert.equal(seedName('  boLt <>' ),'BOLT')
