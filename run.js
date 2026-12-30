@@ -1,5 +1,28 @@
 import {sites} from './district-map.js'
 
+// Swap two lots for the demolition contracts only. Legacy wreckage saves
+// index the original six buildings and must keep their original serials.
+export const heavySites=sites.map((site,i)=>{
+  if(i===3)return {...site,style:'bridge',name:'Rail viaduct',goal:'Drop a rail car through the trusses'}
+  if(i===2)return {...site,style:'refinery',name:'Twin boilers',goal:'Tip the boiler towers into each other'}
+  return site
+})
+
+export function heavyPlan(value){
+  const seeds=plan(value)
+  return [3,2].map((index,i)=>{
+    const options=seeds[i],site=heavySites[index]
+    const flip=shuffle([1,-1],options.seed+'/load/'+i)[0]
+    const layout=[
+      ['cell',0,7.3],['fuel',-1.45,6.8],['sand',1.5,6.85],
+      ['safe',-1.15,3.65],['fuel',1.15,3.25],['cell',1.1,1.45],
+      ['safe',-1.06,.1],['fuel',1.06,-.6],['safe',1.12,-2.15],
+      ['safe',-1.1,-3.55],['cell',1.15,-4.65],['safe',-1.05,-5.3]
+    ].map(([role,x,z])=>[role,x*flip,z])
+    return {...options,site,layout,total:2,heavy:true,hook:site.goal}
+  })
+}
+
 export const upgrades=[
   ['brand','Firebrand','Hammered cargo catches fire and lights what it hits.'],
   ['boiler','Boiler kick','Steam launches you clear and knocks down nearby posts.'],
