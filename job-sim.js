@@ -9,7 +9,7 @@ export const distance=(p,a)=>hypot(max(0,p.minX-a.x,a.x-p.maxX),max(0,p.minY-a.y
 export const tools=['torch','hammer','cutter','water','winch']
 export const reach={torch:5.4,hammer:3.75,cutter:4.65,water:7,kick:3.3,winch:13}
 export const grabbable=p=>!!(p?.body&&!p.dead&&p.role!=='safe'&&
-  (p.loose||p.role==='pin'||p.role==='support'&&p.cut>=1||
+  (p.loose||p.role==='pin'||p.role==='support'&&(p.cut>=1||p.key&&(p.consumed>=.55||p.stress>1))||
    ['cell','fuel','sand'].includes(p.role)||p.role==='prop'&&!p.rests))
 // A quick raid is safer. Keeping the frame up leaves more targets for
 // later, higher-paying marks. Only active play after a pickup earns the raise.
@@ -157,7 +157,8 @@ export function createJob(source,site,options={}){
     if(!p)return
     if(p.dead||distance(p,player)>reach.winch+2)return unhook()
     s.charge=min(1,s.charge+dt/.85)
-    const d=2.85+min(1.8,(p.body.mass-1)*.13)
+    // Pull a jammed column out from under its load before swinging it.
+    const d=p.role==='support'?2.2:2.85+min(1.8,(p.body.mass-1)*.13)
     physics.pull(p,{x:player.x+d*direction.x,y:max(1.15,player.y+d*direction.y+.4),z:player.z+d*direction.z})
   }
   function unhook(direction){
@@ -229,6 +230,11 @@ export function createJob(source,site,options={}){
     emit('break',p,{hot:p.burning,verb})
     p.burning=false
     award(p,p.role==='support'?105:p.role==='objective'?125:14,verb)
+    if(style==='refinery'&&p.key==='sight')pulse(p,true,verb)
+    if(style==='bridge'&&p.key==='fuse'){
+      emit('short',p)
+      for(const bearing of p.parents)if(!bearing.dead)burn(bearing,1.3,verb)
+    }
     if(style==='garage'&&p.role==='objective'&&p.heat>.5)pulse(p,false,verb)
     if(style==='office'&&p.kind==='glass'&&playing()){
       const rack=parts.find(q=>q.role==='objective'&&!q.dead)
@@ -535,5 +541,5 @@ export function createJob(source,site,options={}){
   function step(dt){
     while(dt>1e-7){const h=min(dt,.05);tick(h);dt-=h}
   }
-  return {s,parts,player,start,site,wind,dir,events,physics,act,step,escape,finished,playing,hook,reel,unhook}
+  return {s,parts,player,start,site,wind,dir,events,physics,act,step,escape,finished,playing,hook,reel,unhook,preview:frame?.preview}
 }

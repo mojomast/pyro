@@ -11,11 +11,12 @@ const tools=[
   ['Torch',0,'Light the fire to start the clock.'],
   ['Hammer',1,'Charge to launch. Hit the edge to add spin.'],
   ['Cutter',2,'Aim at a brace to mark it for cutting.'],
-  ['Water',5,'Spray hot metal to make steam.']
+  ['Water',5,'Spray hot metal to make steam.'],
+  ['Winch',6,'Hold cargo, debris, a striped pin or a notched post. Aim and release to throw.']
 ]
 const bindings=[
   ['WASD','Move'],['Shift','Sprint'],['L','Lock mouse'],['Right-drag','Look'],
-  ['Space','Work'],['1–4','Tools'],['Q','Kick'],['E','Extract'],['R','Instant retry'],['Esc','Pause']
+  ['Space','Work'],['1–5','Tools'],['Q','Kick'],['E','Extract'],['R','Instant retry'],['Esc','Pause']
 ]
 const points=new Intl.NumberFormat('en-US')
 const pad=n=>String(n).padStart(2,'0')
@@ -41,7 +42,7 @@ function upgrade({id,name,description},index,pick){
   return el
 }
 
-export function jobUI(command){
+export function jobUI(command,heavy){
   const root=document.createElement('div')
   root.id='job-ui'
   const images=tools.map(([,index])=>`<img src="${art(index)}" draggable="false" alt="">`)
@@ -58,6 +59,7 @@ export function jobUI(command){
       <div class="job-goal" data-field="goal"></div>
       <div class="job-progress">
         <div class="job-supports">Supports <b data-field="supports"></b><i aria-hidden="true"></i></div>
+        <div class="job-impacts" ${heavy?'':'hidden'}>Hits <b data-field="hits"></b></div>
         <div>${icon(BriefcaseBusiness)} Loot <b data-field="loot"></b></div>
         <div class="job-prep">Prep cuts <b data-field="prep"></b></div>
         <div class="job-clock" hidden>${icon(Timer)}${icon(TriangleAlert)}<span data-field="danger"></span><strong data-field="time"></strong></div>
@@ -86,6 +88,7 @@ export function jobUI(command){
       <div class="job-content">
         <div class="job-pause">
           <div class="job-actions">${action('resume',Play,'Resume','Esc')}${action('retry',RotateCcw,'Retry','R')}</div>
+          <div class="job-route">${heavy?action('district',Warehouse,'Switch to Ironworks'):action('heavy',Magnet,'Heavy Works • 2 jobs')}</div>
           <h3>Preferences</h3>
           <div class="job-options">
             ${preference('mute',Volume2,'Sound')}
@@ -100,7 +103,7 @@ export function jobUI(command){
             <h3>Bring down 5 supports</h3>
             <p>You get 3 prep cuts before ignition.</p>
             ${tools.map(([name,,hint],i)=>`<div class="job-tip">${images[i]}<span><b>${name}</b> ${hint}</span></div>`).join('')}
-            <p>Collect gold, or bring down five supports after entering or cutting. Step outside the teal line and press <b>E</b> or tap <b>Extract</b>.</p>
+            <p>${heavy?'Land hard hits on two different targets and drop two supports, or drop five supports. Above 100% load a part starts to fail. Heat or notch it to lower its capacity.':'Collect gold, or bring down five supports after entering or cutting.'} Step outside the teal line and press <b>E</b> or tap <b>Extract</b>.</p>
             <p>After your first pickup, marks pay an extra 1,000 × Heat for each 30 seconds since ignition. Hit a mark after two minutes and escape for a jackpot.</p>
           </details>
           <h3>Leave job</h3>
@@ -219,6 +222,7 @@ export function jobUI(command){
     text('heat','×'+s.heat.toFixed(1))
     text('chain',s.chain)
     text('supports',`${Math.min(5,s.lost)}/5`)
+    if(heavy)text('hits',`${Math.min(2,s.impacts)}/2`)
     meter(supports,Math.min(5,s.lost)*20)
     text('loot',`${s.loot}/${s.lootTotal}`)
     text('prep',`${s.prep}/3`)
@@ -238,6 +242,7 @@ export function jobUI(command){
     text('wind',s.wind)
     text('water',Math.ceil(s.water))
     meter(belt[1],s.tool===1?Math.round(s.charge*100):0)
+    meter(belt[4],s.tool===4?Math.round(s.charge*100):0)
     belt.forEach((button,i)=>{
       const selected=String(i===s.tool)
       if(button.ariaPressed!==selected)button.ariaPressed=selected
@@ -296,7 +301,7 @@ export function jobUI(command){
       const outcome=escaped?'Escaped':'Caught'
       text('title',final?'Run complete':outcome)
       const rank=s.bank>=65000?'Gold':s.bank>=32000?'Silver':s.bank>=12000?'Bronze':''
-      text('reason',[final&&outcome,s.reason,rank||'Bronze at 12,000',s.bounties&&`${s.bounties} marked`,escaped&&s.jackpot&&'Jackpot'].filter(Boolean).join(' • '))
+      text('reason',[final&&outcome,s.reason,rank||'Bronze at 12,000',s.impacts&&`${s.impacts} impacts`,s.bounties&&`${s.bounties} marked`,escaped&&s.jackpot&&'Jackpot'].filter(Boolean).join(' • '))
       text('rate',escaped?'Banked':'12% banked')
       text('points',points.format(s.score))
       text('best',s.best)

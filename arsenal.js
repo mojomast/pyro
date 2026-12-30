@@ -293,6 +293,87 @@ function sprayer({c,rect,path,line,oval,collar,bolt,stamp}){
   path('M-23 367Q-9 354 0 337Q9 354 23 367Q0 376 -23 367','#ffffff70')
 }
 
+const enamel=['#082529','#167472','#4fb9aa','#197a78','#0b474d','#06202a']
+const flux=['#057e80','#49fbe0','#eaffff','#6bfff4','#0fb9b9']
+
+function winch({c,rect,path,line,oval,collar,bolt}){
+  // Rubber overmould, trigger and removable power pack.
+  collar(0,455,159,340,rubber)
+  for(let y=556;y<779;y+=26)collar(0,y,164,14,iron)
+  rect(-109,564,57,106,orange,13)
+  collar(0,762,192,40,enamel)
+  rect(-108,792,216,66,rubber,17)
+  collar(0,800,220,18,yellow)
+  for(let x=-78;x<=78;x+=26)rect(x-7,826,14,21,'#090b0d',4)
+
+  // Paired pole shoes, field windings and the cable fairlead inside the U.
+  const yoke='M-89 10V98Q-89 180 0 180Q89 180 89 98V10'
+  line(yoke,81,'#12171a');line(yoke,70,'#4d5b5c');line(yoke,49,'#163639')
+  line(yoke,22,'#00bfb5');line(yoke,9,'#abffef')
+  collar(0,0,28,174,steel)
+  for(let y=6;y<151;y+=12)line(`M-14 ${y}l28 -9`,4,'#21282c')
+  collar(0,99,49,56,iron);collar(0,112,56,24,brass)
+  for(const x of [-89,89]){
+    collar(x,8,78,120,iron)
+    for(let y=52;y<127;y+=13)collar(x,y,91,12,brass)
+    collar(x,29,96,25,enamel);collar(x,2,88,31,steel)
+    oval(x,3,44,12,iron);oval(x,2,36,8,flux)
+    rect(x-45,16,90,11,flux,3)
+    collar(x,128,90,18,steel)
+  }
+  // Cast gearbox and striped guard across the throat.
+  c.translate(0,21)
+  path('M-144 306L-139 199L-109 162H109L147 205V414L91 555H-91L-155 441Z',enamel,-155,302)
+  collar(0,166,284,60,iron)
+  rect(-109,175,218,37,yellow,4)
+  for(let x=-107;x<78;x+=44)path(`M${x} 212l20 -37h22l-20 37Z`,'#191c1e')
+  for(const x of [-125,125])bolt(x,194,9)
+  collar(0,541,213,38,iron)
+
+  // The near flange is offset to expose the steel rope on the drum.
+  c.translate(0,20)
+  oval(-66,377,146,166,rubber);oval(-61,373,145,164,steel)
+  oval(-57,373,141,160,iron)
+  const rope=gradient(c,0,232,0,278,['#393338','#989a94','#f4edd8','#868c90','#393b41','#15171a','#595354'])
+  for(let x=-55;x<=15;x+=14){
+    oval(x,373,125,141,'#11171b');oval(x+3,372,124,139,rope)
+    c.save();c.setLineDash([4,7])
+    line(`M${x+3} 234a123 138 0 0 0 0 276`,6,'#151b235e');c.restore()
+  }
+  oval(20,377,159,175,rubber);oval(25,370,158,174,steel)
+  oval(28,370,151,167,enamel);oval(28,370,133,148,iron)
+  oval(28,370,123,137,'#0a1014')
+  for(let i=0;i<8;i++){
+    const a=(i+.5)*Math.PI/4
+    bolt(28+142*Math.cos(a),370+157*Math.sin(a),7)
+  }
+}
+
+function windingWheel({c,path,oval,bolt,rect}){
+  oval(0,0,125,125,iron);oval(0,0,119,119,'#0c181a')
+  for(let i=0;i<3;i++){
+    c.rotate(2*Math.PI/3)
+    path('M-38 -32L-34 -98Q-9 -110 40 -94L22 -23Z',steel,-38,78)
+    path('M-22 -37L-17 -90L24 -87L11 -33Z',iron,-22,46)
+    rect(-11,-89,21,31,i?brass:flux,5)
+    bolt(-3,-73,6)
+  }
+  oval(0,0,58,58,rubber);oval(0,0,50,50,brass)
+  path('M-34 -19L0 -39L34 -19V19L0 39L-34 19Z',steel,-34,68)
+  bolt(0,0,23)
+}
+
+function hook({c,path,line,collar,bolt}){
+  // Forged open hook with a spring gate and swaged swivel.
+  line('M-45 -90L7 -35',14,'#13161a');line('M-45 -90L7 -35',8,'#dfa544')
+  const forging='M-20 -14Q-23 -49 14 -65C62 -90 34 -137 -2 -126Q-29 -119 -42 -80L-58 -88C-61 -174 62 -188 76 -107Q85 -58 35 -31L20 -13Z'
+  line(forging,8,'#171a1d')
+  path(forging,gradient(c,-44,-159,93,147,['#787f85','#fffbe7','#aaaeb0','#353941','#90969b','#efe3c4']))
+  line('M-47 -105C-25 -182 72 -155 63 -95Q62 -68 25 -49',5,'#fffbe99e')
+  bolt(5,-40,9)
+  collar(0,-27,58,32,brass);collar(0,-5,45,33,steel)
+}
+
 function boot({rect,path,line,oval}){
   const leather=['#301e16','#ac713f','#c59057','#794729','#341e17']
   // Trouser leg and reflective tape behind the padded ankle.
@@ -353,7 +434,10 @@ const bodies=[
   part(breaker,-387,203,570,856),
   part(saw,-188,-294,566,1160),
   part(sprayer,-176,-6,302,976),
+  part(winch,-219,-14,409,879),
 ]
+const rotor=part(windingWheel,-128,-128,256,256)
+const swivel=part(hook,-67,-170,152,202)
 const club=part(p=>hammer(p,false),-195,-100,390,725)
 const chisel=part(bit,-63,-6,126,306)
 const plate=part(({oval})=>{
@@ -365,6 +449,30 @@ const hand=part(glove,-97,-148,420,544)
 // Continue the cuff past the bottom of the frame when the arm extends.
 const sleeve=part(({path})=>path('M-48 379H313L465 930H-127Z',iron,0,252),-130,375,600,560)
 const foot=part(boot,-241,-4,482,1250)
+
+function reel(c,angle,load){
+  if(!load)swivel(c)
+  c.save()
+  c.translate(28,411);c.scale(.9,1)
+  c.save();c.rotate(angle);rotor(c);c.restore()
+  // Segmented load meter on the stationary rim, with amber overload sector.
+  c.rotate(-2.32)
+  c.lineWidth=10
+  for(let i=0;i<15;i++){
+    c.strokeStyle=i<=load*14?(i<12?'#68ffea':'#ffb92c'):'#184542'
+    c.beginPath();c.arc(0,0,111,-1.7,-1.44);c.stroke()
+    c.rotate(.33)
+  }
+  c.restore()
+  c.save();c.globalCompositeOperation='lighter'
+  c.globalAlpha=.46+load*(.46+.08*Math.sin(angle*5))
+  for(const x of [-89,89]){
+    const r=78+load*58,g=c.createRadialGradient(x,9,0,x,9,r)
+    g.addColorStop(0,'#43ffe4');g.addColorStop(.43,'#06deb68a');g.addColorStop(1,'#00ddcc00')
+    c.fillStyle=g;c.fillRect(x-r,9-r,2*r,2*r)
+  }
+  c.restore()
+}
 
 function tool(c,index,heavy=true,motion=0,speed=0){
   if(index===3){
@@ -380,12 +488,13 @@ function tool(c,index,heavy=true,motion=0,speed=0){
   }
   const body=index===1&&!heavy?club:bodies[index]
   body(c)
+  if(index===6)reel(c,motion,speed)
 }
 
 export function art(index){
   const c=canvas(216,216)
   const [x,y,s,a]=[[31,20,.244,-.43],[65,50,.197,-.6],[35,24,.218,-.65],
-    [53,26,.194,-.66],[56,64,.188,-.61],[29,19,.249,-.72]][index]
+    [53,26,.194,-.66],[56,64,.188,-.61],[29,19,.249,-.72],[46,47,.237,-.78]][index]
   c.translate(x,y);c.rotate(a);c.scale(s,s)
   tool(c,index)
   return c.canvas.toDataURL()
@@ -456,6 +565,13 @@ export function held(canvasEl){
     if(!motionNow&&!moving&&!changed&&using===active&&dt<(active?1/70:1/35))return
     if(changed||active&&!using)started=time
     if(changed){speed=rotation=0;stroke=-Infinity}
+    // Pin the fairlead at (79vw,58vh) across both HUD aspect ratios.
+    if(canvasEl.style&&lastTool!==index&&(index===6||lastTool===6)){
+      const style=canvasEl.style
+      style.width=index===6?'39.6vh':''
+      style.left=index===6?'calc(79% - 13.2vh)':''
+      style.bottom=index===6?'-2vh':''
+    }
     previous=time;lastTool=index;using=active;heavy=heavyHammer
     const strike=index===1?ease(swing/.95):0,extend=ease(kick/.9)
     const reach=Math.max(strike,extend)
@@ -467,10 +583,10 @@ export function held(canvasEl){
     moving=motionNow;directed=Boolean(action)
     c.clearRect(0,0,canvasEl.width,canvasEl.height)
     c.save();c.scale(canvasEl.width/900,canvasEl.height/1250)
-    const sway=6*(1-reach)
+    const sway=index===6?0:6*(1-reach)
     c.translate(Math.sin(time*1.35)*sway,Math.sin(time*2.2)*sway)
     c.save()
-    const flinch=ease(hurt)*(1-reach)
+    const flinch=index===6&&active?0:ease(hurt)*(1-reach)
     c.translate(55*flinch,1170*extend+140*flinch)
     c.rotate(.13*flinch)
     const age=time-started
@@ -490,6 +606,17 @@ export function held(canvasEl){
       c.save();c.translate(0,heavy?-553:-403);tool(c,index,heavy);c.restore()
       c.rotate(.54*hit)
       hand(c)
+    }else if(index===6){
+      // Brace the wrist around the fixed nose as the motor takes up slack.
+      const load=active ? .1+.9*ease(charge) : 0
+      if(active)rotation+=Math.min(.1,Math.max(0,dt))*(13-9*load)
+      const aspect=Math.min(1,globalThis.innerWidth/globalThis.innerHeight||1)
+      const s=.6+.52*aspect
+      const a=-.51*aspect+.012*Math.sin(time*2)+load*(.085+.009*Math.sin(age*91))
+      c.translate(300,250);c.rotate(a);c.scale(s,s)
+      tool(c,index,heavy,rotation,load)
+      c.translate(0,710);c.rotate(.12-a)
+      sleeve(c);hand(c)
     }else{
       const [x,y,s,a]=[[251,362,1.04,-.24],null,[220,378,1.08,-.41],
         [217,331,1.12,-.53],[302,546,1.01,-.412],[155,383,.94,-.81]][index]

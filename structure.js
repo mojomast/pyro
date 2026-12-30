@@ -16,6 +16,26 @@ export function structure(parts,physics,detach,crack){
   }
   for(const p of keyed.values())visit(p)
   const intact=p=>!p.dead&&!p.loose
+  const swings=p=>p.parents.length>1&&(p.role==='beam'||p.role==='roof')
+  // Predict which assemblies lose a bearing before any secondary collisions.
+  // The cutter uses this to show the consequences of pulling a selected post.
+  function preview(target){
+    let count=0
+    for(const p of ordered){
+      p.highlight=0
+      if(!target||!intact(p))continue
+      if(p===target)p.highlight=1
+      else if(p.parents.some(q=>q.highlight)){
+        let left=0
+        for(const q of p.parents)if(intact(q)&&!q.highlight)left++
+        if(!left||left===1&&swings(p)){
+          p.highlight=.58
+          count++
+        }
+      }
+    }
+    return count
+  }
   function weigh(){
     for(const p of ordered)p.load=p.mass
     // The joint still transmits the vertical component of the reaction
@@ -44,7 +64,7 @@ export function structure(parts,physics,detach,crack){
       let count=0,last
       for(const parent of p.parents)if(intact(parent)){last=parent;count++}
       if(!count)detach(p)
-      else if(count===1&&p.parents.length>1&&['beam','roof'].includes(p.role)){
+      else if(count===1&&swings(p)){
         detach(p)
         physics.pin(p,last)
       }
@@ -57,5 +77,5 @@ export function structure(parts,physics,detach,crack){
       if(p.stress>1)crack(p,dt*Math.min(1.3,(p.stress-1)*.67),p.cut>=1?'cutter':'gravity')
     }
   }
-  return {step}
+  return {step,preview}
 }

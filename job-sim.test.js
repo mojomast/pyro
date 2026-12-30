@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {jobModel} from './job-model.js'
-import {plan,offers,seedName} from './run.js'
+import {plan,heavyPlan,offers,seedName} from './run.js'
 import {createJob,bountyValue} from './job-sim.js'
 import {nearRubble,castVelocity} from './impacts.js'
 
@@ -56,6 +56,95 @@ function specimen(key,role,x,y,width,height,rests='',mass=2){
     minX:x-width/2,maxX:x+width/2,minY:y-height/2,maxY:y+height/2,minZ:-.25,maxZ:.25}
 }
 const bench=(parts)=>createJob(parts,{x:0,z:0,style:'bridge'},{heavy:true,layout:[]})
+for(const o of heavyPlan('BOLT')){
+  const model=jobModel(o.site)
+  test(`${o.site.name}: packed load paths, clear cargo and stable foundations`,()=>{
+    assert.equal(model.length,59)
+    assert.equal(new Set(model.map(p=>p.key)).size,model.length)
+    assert.ok(model.every(p=>p.mass>0&&(p.rests||p.role==='support')))
+    const job=createJob(model,o.site,o)
+    assert.equal(supports(job).length,8)
+    for(const p of job.parts.filter(p=>p.extra)){
+      for(const q of job.parts.slice(0,p.id)){
+        assert.ok(['X','Y','Z'].some(a=>p['min'+a]>=q['max'+a]||q['min'+a]>=p['max'+a]),`${p.name}, ${q.name}`)
+      }
+    }
+    job.step(2)
+    assert.equal(job.s.phase,'case')
+    assert.equal(job.physics.moving.size,0)
+    const post=supports(job)[1]
+    const released=job.preview(post)
+    assert.ok(released>10&&released<model.length)
+    assert.equal(job.preview(null),0)
+    approach(job,post)
+    job.act('cutter',post,.81)
+    assert.ok(job.hook(post))
+    job.step(1/60)
+    assert.equal(job.physics.moving.size,released+1)
+    assert.ok(job.physics.joints.size>0)
+  })
+  test(`${o.site.name}: the pin drops a real counterweight onto breakable equipment`,()=>{
+    const job=createJob(model,o.site,o)
+    const pin=job.parts.find(p=>p.role==='pin'),weight=job.parts.find(p=>p.role==='weight')
+    const y=weight.y
+    assert.ok(job.hook(pin))
+    const dir={x:-.43*job.dir,y:.17,z:-.887*job.dir}
+    for(let i=0;i<66;i++){job.reel(dir,1/60);job.step(1/60)}
+    job.unhook(dir)
+    job.step(1.5)
+    assert.ok(weight.loose&&weight.y<y-1)
+    const target=job.parts.find(p=>p.key===(o.job===1?'fuse':'sight'))
+    assert.ok(target.dead&&seen(job,o.job===1?'short':'steam',target))
+    assert.ok(job.events.some(e=>e.type==='impact'&&e.source===weight&&e.p===target&&e.point.energy>200))
+    assert.ok(job.s.impacts>=2)
+    assert.equal(job.escape(),false)
+    const hits=job.events.filter(e=>e.type==='slam')
+    assert.equal(new Set(hits.map(e=>e.p)).size,hits.length)
+  })
+  test(`${o.site.name}: two cut and pulled piers start a cascade that earns extraction`,()=>{
+    const job=createJob(model,o.site,o)
+    for(const p of supports(job).slice(1,3)){
+      job.player.x=p.x;job.player.z=p.z+job.dir*4
+      assert.ok(job.act('cutter',p,.81))
+      assert.ok(job.hook(p))
+      for(let i=0;i<20;i++){job.reel({x:0,y:.05,z:-job.dir},1/60);job.step(1/60)}
+      job.unhook({x:0,y:.2,z:-job.dir})
+      job.step(.3)
+    }
+    Object.assign(job.player,job.start)
+    job.step(4)
+    assert.ok(job.s.impacts>=2&&job.s.lost>=2&&job.physics.moving.size>=15)
+    assert.ok(job.escape())
+    assert.equal(job.s.bank,job.s.score)
+    assert.ok(job.s.bank>0)
+  })
+  test(`${o.site.name}: five lost piers release every remaining assembly after escape`,()=>{
+    const job=createJob(model,o.site,o)
+    for(const p of supports(job)){
+      if(job.s.lost>=5)break
+      if(p.dead||p.loose)continue
+      job.player.x=p.x
+      job.player.z=p.z+Math.sign(p.z-o.site.z)*3.1
+      if(job.s.prep){
+        job.act('cutter',p,.8)
+        job.hook(p)
+        job.reel({x:0,y:0,z:-job.dir},.05)
+        job.step(.18)
+        job.unhook()
+      }else for(let i=0;i<4&&!p.dead&&!p.loose;i++){
+        job.act('hammer',p,0,0,-job.dir,1)
+        job.step(.4)
+      }
+    }
+    Object.assign(job.player,job.start)
+    assert.equal(job.s.phase,'warning')
+    assert.ok(job.escape())
+    const bank=job.s.bank
+    job.step(3)
+    assert.equal(job.s.bank,bank)
+    assert.ok(job.s.collapsed&&job.parts.every(p=>!p.key||p.dead||p.loose))
+  })
+}
 test('A beam pivots around the surviving bearing and tears loose as the end falls',()=>{
   const job=bench([specimen('a','support',-2,3,.4,6),specimen('b','support',2,3,.4,6),
     specimen('span','beam',0,6.3,4.4,.6,'a,b',8)])

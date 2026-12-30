@@ -8,6 +8,7 @@ const tools = [
   [3380, .173,  710, .184,   0, 0],     // oxygen jet
   [1350, .063,  285, .167, 178, .046],  // breaker motor under load
   [2630, .158,  420, .234, 126, .109],  // two-stroke engine and blade rasp
+  [1850, .032,  320, .055, 194, .071],  // magnetic winding motor
 ];
 
 // Minimum spacing in seconds. One frame can dislodge a whole row of props.
@@ -15,6 +16,7 @@ const jobIntervals = {
   hit: .045, charge: .12, kick: .09, cut: .075, steam: .16, splash: .09,
   vent: .18, blast: .075, chain: .05, loot: .07, groan: .42, warning: .48,
   collapse: .28, escape: .6, caught: .6, cash: .14, impact: .065,
+  hook: .1, cast: .1, shear: .14,
 };
 
 // Schedule the breaker at audio resolution so a slow frame can't drop blows.
@@ -481,6 +483,18 @@ export class Sound {
             grit(.021, 1960 * p, .085, .41);
             grit(random(.046, .082), 850, .17, .34);
           }
+          break;
+        case 'hook':
+          ping(0, 690, 234, .16, .11);
+          grit(.035, 1980, .08, .36);
+          break;
+        case 'cast':
+          ping(0, 340 + 240 * force, 72, .25, .18);
+          grit(0, 1620, .18, .48, .6, 290, .16);
+          break;
+        case 'shear':
+          grit(0, 520, .36, .53);
+          ping(.01, 510 * p, 170, .31, .093, 'triangle');
           break;
         case 'charge':
           grit(0, 1260, .068, .34);

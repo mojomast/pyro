@@ -12,6 +12,29 @@ import {createDistrictSim} from './district-sim.js'
 
 const loader=new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
 Object.defineProperty(globalThis,'localStorage',{value:null})
+for(const style of ['bridge','refinery']){
+  test(`${style}: visible latch, packed geometry and clearance for the drop`,async()=>{
+    const file=await readFile(new URL(`./models/building-${style}.glb`,import.meta.url))
+    const {scene}=await loader.parseAsync(new Uint8Array(file).buffer,'')
+    scene.updateMatrixWorld()
+    const byRole=role=>scene.children.find(m=>m.userData.role===role)
+    const latch=byRole('pin'),weight=byRole('weight')
+    assert.equal(weight.userData.rests,latch.userData.key)
+    const eye=new Vector3(0,1.7,14)
+    const sight=new Raycaster(eye,latch.position.clone().sub(eye).normalize(),0,13)
+    assert.equal(sight.intersectObjects(scene.children,false)[0]?.object.userData.key,latch.userData.key)
+    const drop=new Raycaster(weight.position,new Vector3(0,-1,0))
+    const below=drop.intersectObjects(scene.children.filter(m=>m!==weight&&m!==latch),false)[0]
+    assert.equal(below?.object.userData.key,style==='bridge'?'fuse':'sight')
+    for(const {geometry,userData,position} of scene.children){
+      assert.ok(geometry.index&&geometry.attributes.uv&&geometry.attributes.color&&geometry.attributes.normal)
+      assert.ok(userData.mass>0&&Object.hasOwn(MATERIALS,userData.kind))
+      geometry.computeBoundingBox()
+      const {min,max}=geometry.boundingBox.clone().translate(position)
+      assert.ok(min.y>=2.25||min.x>=1.85||max.x<=-1.85,userData.name)
+    }
+  })
+}
 for(const style of new Set(sites.map(s=>s.style))){
   test(`${style}: packed building, walking route, wall breach and structural failure`,async()=>{
     const file=await readFile(new URL(`./models/building-${style}.glb`,import.meta.url))

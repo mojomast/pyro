@@ -9,6 +9,12 @@ __pycache__/
 !/market-payoff.png
 !/market-phone-live.png
 !/market-bench-collapse.png
+!/heavy-bridge-pull.png
+!/heavy-bridge-scan.png
+!/heavy-bridge-wreck.png
+!/heavy-refinery.png
+!/heavy-refinery-wreck.png
+!/heavy-phone-bridge.png
 models/raw-*.glb
 .env
 .env.local

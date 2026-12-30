@@ -6,7 +6,7 @@ Four buildings. Three upgrades. One run through the Ironworks. Launch a tank thr
 
 ## Run locally
 
-Install Node.js 22.12 or later and Git. The repository includes all 16 packed models, so Blender is optional.
+Install Node.js 22.12 or later and Git. The repository includes all 18 packed models, so Blender is optional.
 
 ```sh
 git clone -b fun https://github.com/mojomast/pyro.git
@@ -20,6 +20,7 @@ Open the local URL printed by Vite. Use the menu or append a query string to tha
 | Mode | URL path | What carries over |
 | --- | --- | --- |
 | [Ironworks run](#ironworks-run) | `/` or `/?mode=district` | Local run and site records |
+| [Heavy Works](#heavy-works) | `/?mode=heavy&seed=BOLT` | Separate two-job demolition records |
 | [Foundry warm-ups](#foundry-contracts) | `/?mode=foundry` | Campaign progress, equipment, skills and records |
 | [Legacy free roam](#legacy-free-roam) | `/?mode=roam` | Shared warm-up progression, wreckage and payouts |
 | [Materials sandbox](#materials-sandbox) | `/?mode=sandbox` | One manually saved experiment |
@@ -28,7 +29,7 @@ Use a browser with hardware acceleration enabled. The game uses WebGPU when avai
 
 ## Ironworks run
 
-Start in Central market. Take as long as you like to scout, move crates and notch three striped supports. Your first torch use or ignition starts the clock. Hit the red tank with a charged swing for a different opening. Use either door, or break your own exit.
+Start in Central market. Take as long as you like to scout, kick crates and notch three striped supports. Your first torch use, winch grab or ignition starts the clock. Hit the red tank with a charged swing for a different opening. Use either door, or break your own exit.
 
 | Input | Action |
 | --- | --- |
@@ -38,6 +39,7 @@ Start in Central market. Take as long as you like to scout, move crates and notc
 | 2 · Hammer | Hold until the reticle ring turns gold, then release. Hit the middle for a straight launch or clip an edge to add spin. |
 | 3 · Cutter | Hold on a striped support to weaken it. Your cuts bias the direction of the fall. |
 | 4 · Water | Quench fire and venting tanks. Hot glass shatters; hot steel makes steam. Try spraying a hot lock. |
+| 5 · Winch | Hold cargo, loose wreckage or a notched post, aim, then release to throw. Switch tools to drop the load. |
 | Q · Kick | Send a crate, tank or sandbag down the aisle. Sand smothers nearby fire on impact. |
 | E · Extract | Collect gold, or drop five supports after entering or cutting. Cross the teal line to bank the haul. Getting caught keeps only 12%. |
 | R / Esc | Instantly retry the current job / pause. A retry replaces this job's score. |
@@ -59,6 +61,19 @@ Enter a seed in Pause, or open `/?seed=BOLT`. **Share** copies a URL for the sam
 High quality on WebGPU adds bloom and color grading. Balanced keeps environment reflections with a smaller drawing buffer. Performance skips both passes and reduces particle counts. All settings keep the same controls, physics and rewards.
 
 The simulation in `job-sim.js` runs independently of Three.js. `impacts.js` steps Cannon ES rigid bodies at 60 Hz and interpolates the visible poses. Large assemblies use simplified box colliders. The strongest collisions throw chips and dust from the contact point and play a directional impact sound. Small fragments and blast residue are cosmetic. Only the current job's building participates.
+
+## Heavy Works
+
+Press **Esc → Heavy Works** or open `/?mode=heavy&seed=BOLT`. Two demolition jobs share a seed and one upgrade draft. Records use `pyro.heavy.v1`. Choose **Switch to Ironworks** in Pause for the original four-job run.
+
+![Rail viaduct with the magnetic winch engaged](heavy-bridge-pull.png)
+
+1. **Rail viaduct:** Hold Space on the striped release pin. The counterweight falls onto the switchgear. While still holding, aim the pin at the opposite trestle. Release after the ring fills. The dotted arc estimates the load’s flight; moving the winch sideways before release adds sideways momentum.
+2. **Twin boilers:** Drop the ram through the glass header to vent steam. Notch a nearby post before the drop to let the pressure do more damage. A hard collision can also weaken a pier enough to pull it free.
+3. **Read the structure:** Select the cutter and aim at a post. Teal highlights show which parts would come loose or swing if the post failed. Heat and damage reduce capacity. Above 100% load the part starts failing. Spray hot metal to cool it, but watch for a steam blast.
+4. **Bank the job:** Land hard impacts on two distinct structural parts or lockboxes **and** drop two supports, or drop five supports to trigger the full collapse. Get outside the teal line and extract. Gold is optional. Pulling, striking or cutting a pin starts the clock; notching posts is free during prep.
+
+![Twin boiler plant](heavy-refinery.png)
 
 ## Materials sandbox
 
@@ -131,14 +146,17 @@ The street furniture, roads and distant port skyline are scenery. Legacy free ro
 
 ## Models and rendering
 
-The ten foundry targets and six district buildings ship as compressed GLBs in `models/`. To regenerate them, install dependencies with `npm ci` and run these commands from the repository root with Blender 5.1.2 and Node on PATH:
+The ten foundry targets, six district buildings and two Heavy Works structures ship as compressed GLBs in `models/`. To regenerate them, install dependencies with `npm ci` and run these commands from the repository root with Blender 5.1.2 and Node on PATH:
 
 ```sh
 blender --background --factory-startup --python-exit-code 1 --python build_assets.py
 blender --background --factory-startup --python-exit-code 1 --python build_district.py
+blender --background --factory-startup --python-exit-code 1 --python build_heavy.py
 ```
 
-Append `-- 0 7` to the first command to rebuild only the crate and taxi. `kit.py` converts Y-up coordinates, bakes short-range ambient occlusion into vertex colors and exports named assemblies with their own pivots, material tags and interior flags. Both scripts use gltfpack to compress the meshes. The crate is modeled entirely in Blender. The other targets combine Blender internals and exterior fittings with the procedural shells and painted texture atlases in `targets.js`.
+Append `-- 0 7` to the first command to rebuild only the crate and taxi. `kit.py` converts Y-up coordinates, bakes short-range ambient occlusion into vertex colors and exports named assemblies with their own pivots, material tags and interior flags. All three scripts use gltfpack to compress the meshes. The crate is modeled entirely in Blender. The other foundry targets combine Blender internals and exterior fittings with the procedural shells and painted texture atlases in `targets.js`.
+
+`bridge.py` and `refinery.py` author the Heavy Works meshes, masses and bearing connections. Append `-- bridge` or `-- refinery` to the third command to rebuild one. `build_heavy.py` checks for missing or cyclic references before exporting. `structure.js` distributes weight through those connections and hands released assemblies to Cannon.
 
 `district-plan.js` combines the shell and furnishing recipes for the Blender build. The district loads 520 destructible assemblies in 12 opaque and glass batches. Picking uses the original part meshes, so aiming through breached walls reaches the remaining equipment. Each part has a stable serial within its building; keep site order and serials stable when updating assets to preserve existing wreckage saves.
 
@@ -148,7 +166,7 @@ Local surface and lighting assets are adapted from [Poly Haven](https://polyhave
 
 ## Testing and deployment
 
-- `npm test` checks progression, persistence, gear, challenges, trials, fire spread, structural collapse and sandbox interactions. It decodes all 16 packed assets, testing routes through each building and movement through destroyed walls.
+- `npm test` checks progression, persistence, gear, challenges, trials, fire spread, structural collapse and sandbox interactions. It decodes all 18 packed assets and checks Heavy Works sightlines, counterweight paths, bearing failures and extraction.
 - `npm run build` generates a static site in `dist/`. Preview it locally with `npm run preview`. For deployment, serve the contents of `dist/` at the site root. Use HTTPS or localhost for WebGPU.
 - Browser tests use the production build. Run the following after installing dependencies. The first browser run uses WebGL 2; the second exercises WebGPU through SwiftShader.
 
@@ -164,3 +182,5 @@ The browser tests cover a seeded four-job run, contracts, cutaway inspection, mo
 Run `npm run playtest` for the headless balance sweep or append `-- --quick` for a small sample. The bots approximate movement and aiming; they use the same job simulation and packed bounds as the game. See [PLAYTEST.md](PLAYTEST.md) for measurements, assumptions and tuning history. `node capture.js` takes production screenshots. `node capture.js --bench` requires WebGPU on High. It accelerates the lead-in, then measures browser frame intervals at normal speed during a 1080p collapse.
 
 `npm run playtest -- --hunt` plays a separate bounty-focused `BOLT` route. `node capture.js --phone` drives a portrait pickup and extraction with emulated touch controls.
+
+`node capture-heavy.js` plays both Heavy Works jobs on `BOLT` and saves screenshots. Use `--phone` for the portrait pin pull and retry, or `--bench` for timed 1080p WebGPU High captures of the two-post cascades. The driver sends real-time inputs, so scores and secondary impacts vary.

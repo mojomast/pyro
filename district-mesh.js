@@ -1,5 +1,5 @@
 import * as T from 'three/webgpu'
-import {attribute,materialColor,uv,smoothstep,vec3,uniform,texture} from 'three/tsl'
+import {attribute,materialColor,uv,smoothstep,vec3,uniform,texture,mix,normalView,positionViewDirection} from 'three/tsl'
 import {identify} from './workshop.js'
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js'
 import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js'
@@ -87,15 +87,28 @@ function charMap(){
 function coating(map,glass,viewer,char){
   const mat=new T.MeshStandardNodeMaterial({map,vertexColors:true,roughness:glass?.17:.72,
     metalness:glass?.36:.09,transparent:glass,opacity:glass?.41:1,depthWrite:!glass})
-  const heat=attribute('damage','vec2')
+  const heat=attribute('damage','vec3')
   const ash=texture(char,attribute('burnUV','vec2'))
   const damage=heat.y.add(heat.x.mul(.24))
   const burn=damage.mul(ash.r.mul(1.26).add(.44))
   const carbon=smoothstep(.13,.91,burn)
   const embers=ash.g.mul(smoothstep(.22,.69,burn)).mul(heat.x)
   const glow=uv().x.greaterThan(.75).and(uv().y.greaterThan(.25)).and(uv().y.lessThan(.5))
+  if(!glass){
+    // The steel tile also covers enamel. Keep painted trim glossy and
+    // dielectric; desaturated fittings pick up the surrounding workshop.
+    const steel=uv().x.greaterThan(.5).and(uv().x.lessThan(.75)).and(uv().y.lessThan(.25))
+    const c=attribute('color','vec3')
+    const peak=c.r.max(c.g).max(c.b)
+    const paint=smoothstep(.12,.45,peak.sub(c.r.min(c.g).min(c.b)).div(peak.add(.02)))
+    const finish=steel.select(carbon.oneMinus(),0)
+    mat.metalnessNode=mix(.06,paint.oneMinus().mul(.56).add(.08),finish)
+    mat.roughnessNode=mix(.76,ash.r.mul(.23).add(.29),finish)
+  }
   mat.colorNode=materialColor.rgb.mul(carbon.mul(.93).oneMinus())
+  const rim=normalView.dot(positionViewDirection).abs().oneMinus().pow(2)
   mat.emissiveNode=glow.select(attribute('color','vec3').mul(1.6),vec3(0)).mul(carbon.oneMinus())
+    .add(vec3(.03,1,.82).mul(heat.z).mul(rim.mul(1.6).add(.22)))
     .add(vec3(1,.116,.009).mul(heat.x).mul(ash.r.mul(.19).add(viewer.mul(1.6)).add(.018)))
     .add(glass?vec3(0):vec3(2.1,.29,.021).mul(embers))
   return mat
@@ -112,9 +125,9 @@ function batch(group,material,scene){
   }
   const g=new T.BufferGeometry()
   const pos=new T.BufferAttribute(new Float32Array(count*3),3).setUsage(T.DynamicDrawUsage)
-  const normal=new T.BufferAttribute(new Float32Array(count*3),3)
+  const normal=new T.BufferAttribute(new Float32Array(count*3),3).setUsage(T.DynamicDrawUsage)
   const color=new T.BufferAttribute(new Float32Array(count*3),3)
-  const damage=new T.BufferAttribute(new Float32Array(count*2),2).setUsage(T.DynamicDrawUsage)
+  const damage=new T.BufferAttribute(new Float32Array(count*3),3).setUsage(T.DynamicDrawUsage)
   const tex=new T.BufferAttribute(new Float32Array(count*2),2)
   const burnUV=new T.BufferAttribute(new Float32Array(count*2),2)
   const index=new Uint32Array(indices)
@@ -158,13 +171,13 @@ export async function buildBlocks(scene,sites){
     const source=assets[styles.indexOf(s.style)].scene.children
     const group=[]
     for(const mesh of source.toSorted((a,b)=>a.userData.serial-b.userData.serial)){
-      const {name,kind,role,zone}=mesh.userData
+      const {name,kind,role,zone,key,rests,mass}=mesh.userData
       const x=s.x+mesh.position.x*dir,y=mesh.position.y,z=s.z+mesh.position.z*dir
       mesh.geometry.computeBoundingBox()
       const size=mesh.geometry.boundingBox.getSize(new T.Vector3()).multiplyScalar(.5)
       const p={site,index:parts.length,name:role==='cell'?'Empty tank':name.replace(/\.\d+$/,''),kind:identify(kind,name,s.style),role,zone,dir,x,y,z,
         minX:x-size.x,maxX:x+size.x,minY:y-size.y,maxY:y+size.y,minZ:z-size.z,maxZ:z+size.z,
-        size,source:mesh.geometry,center:new T.Vector3(x,y,z)}
+        key,rests,mass,size,source:mesh.geometry,center:new T.Vector3(x,y,z)}
       const proxy=new T.Mesh(mesh.geometry,opaque)
       proxy.position.copy(p.center)
       proxy.rotation.y=s.yaw
@@ -199,9 +212,10 @@ export async function buildBlocks(scene,sites){
     const {pos,damage,start,end}=p
     // Charred panels retain structural heat after the surface flame goes out.
     const heat=p.charred?p.heat*.065:p.heat
-    if(p.lastHeat!==heat||p.lastBurn!==p.consumed){
-      for(let j=start;j<end;j++)damage.setXY(j,heat,p.consumed)
-      damage.needsUpdate=true;p.lastHeat=heat;p.lastBurn=p.consumed
+    const highlight=p.loose?0:p.highlight||0
+    if(p.lastHeat!==heat||p.lastBurn!==p.consumed||p.lastHighlight!==highlight){
+      for(let j=start;j<end;j++)damage.setXYZ(j,heat,p.consumed,highlight)
+      damage.needsUpdate=true;p.lastHeat=heat;p.lastBurn=p.consumed;p.lastHighlight=highlight
     }
     if(fall===undefined)return
     const t=Math.min(1,fall)

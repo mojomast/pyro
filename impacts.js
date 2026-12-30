@@ -112,6 +112,13 @@ export function impacts(parts,contact){
     if(p){
       p.body.wakeUp()
       anchor.copy(target)
+      if(p.role==='support'&&!p.yanked){
+        p.yanked=true
+        anchor.vsub(p.body.position,force)
+        force.y=0
+        force.scale(p.body.mass*Math.min(5,8/Math.max(.01,force.length())),force)
+        p.body.applyImpulse(force)
+      }
     }
   }
   function cast(p,direction,charge){
@@ -136,7 +143,7 @@ export function impacts(parts,contact){
     force.scale(90*b.mass,force)
     force.addScaledVector(-17*b.mass,b.velocity,force)
     force.y+=gravity*b.mass
-    const limit=Math.min(95*b.mass,325)
+    const limit=Math.min(95*b.mass,tether.role==='support'?850:325)
     if(force.length()>limit)force.scale(limit/force.length(),force)
     b.applyForce(force)
     b.angularVelocity.scale(.92,b.angularVelocity)

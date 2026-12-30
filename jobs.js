@@ -7,20 +7,24 @@ import {Sound} from './sound.js'
 import {buildLandscape} from './district-landscape.js'
 import {buildBlocks} from './district-mesh.js'
 import {workshopEnvironment} from './models.js'
-import {sites,collision} from './district-map.js'
-import {createJob,tools,reach,distance,bountyValue} from './job-sim.js'
+import {sites as standardSites,collision} from './district-map.js'
+import {createJob,tools,reach,distance,bountyValue,grabbable} from './job-sim.js'
+import {castVelocity,gravity} from './impacts.js'
 import {jobProps} from './job-props.js'
 import {jobUI} from './job-ui.js'
-import {plan,offers,seedName,upgrades} from './run.js'
+import {plan,heavyPlan,heavySites,offers,seedName,upgrades} from './run.js'
 import {tint} from './gear.js'
 import {TOOLS,debrisKind} from './workshop.js'
 
 const $=id=>document.getElementById(id)
 const {min,max,sin,cos}=Math
-const artIndex=[0,1,2,5]
+const artIndex=[0,1,2,5,6]
 export async function playJobs(){
-  document.title='PYRO • Ironworks'
-  $('loading').querySelector('span').textContent='Opening Central market…'
+  const heavy=new URL(location.href).searchParams.get('mode')==='heavy'
+  const sites=heavy?heavySites:standardSites,schedule=heavy?heavyPlan:plan
+  const recordKey=heavy?'pyro.heavy.v1':'pyro.runs.v1'
+  document.title=heavy?'PYRO • Heavy Works':'PYRO • Ironworks'
+  $('loading').querySelector('span').textContent=heavy?'Opening Rail viaduct…':'Opening Central market…'
   $('hud').hidden=true
   const arena=$('arena'),cursor=$('reticle'),contact=$('contact')
   document.body.append(cursor)
@@ -62,7 +66,7 @@ export async function playJobs(){
   const pending=buildBlocks(scene,sites),landscape=buildLandscape(scene,sites)
   const blocks=await pending,props=jobProps(scene)
   await reflectionLoad
-  const fx=createEffects(scene),draw=held($('held')),ui=jobUI(command)
+  const fx=createEffects(scene),draw=held($('held')),ui=jobUI(command,heavy)
   const tag=document.createElement('div')
   tag.id='job-pickup'
   tag.hidden=true
@@ -72,20 +76,20 @@ export async function playJobs(){
   const action={charge:0,swing:0,kick:0,hurt:0}
   const floats=[],sparks=[]
   const randomSeed=()=>Math.floor(Math.random()*36**6).toString(36).padStart(6,'0').toUpperCase()
-  let route=plan(seedName(new URL(location.href).searchParams.get('seed'))||randomSeed())
+  let route=schedule(seedName(new URL(location.href).searchParams.get('seed'))||randomSeed())
   let stage=0,bank=0
   const build=[]
   let records={}
-  try{records=JSON.parse(localStorage.getItem('pyro.runs.v1'))||{}}catch{}
+  try{records=JSON.parse(localStorage.getItem(recordKey))||{}}catch{}
   function tally(){
     s.totalBank=bank+s.bank
     const style=job.site.style
     s.splitBest=records[style]=max(s.bank,Number(records[style])||0)
-    if(stage===3){
+    if(stage===route.length-1){
       if(s.totalBank>(records.best||0))records.bestSeed=s.seed
       s.record=records.best=max(s.totalBank,Number(records.best)||0)
     }
-    try{localStorage.setItem('pyro.runs.v1',JSON.stringify(records))}catch{}
+    try{localStorage.setItem(recordKey,JSON.stringify(records))}catch{}
   }
   let job,s,barriers,targets,dialog='',trigger=null,space=false,release=false,kick=false
   let shake=0,freeze=0,ending=0,slow=0,water=0,shadowAt=0,last=performance.now()
@@ -100,6 +104,7 @@ export async function playJobs(){
   }
   function stop(){
     trigger=null;space=release=kick=false
+    job?.unhook()
     if(s)s.charge=0
     center()
     sound.update(0,0,false,0)
@@ -149,12 +154,12 @@ export async function playJobs(){
     for(const key in action)action[key]=0
     fx.clear()
     panel('')
-    walk.spawn(job.start,job.site.yaw,-.19)
+    walk.spawn(job.start,job.site.yaw,heavy?(stage ? .24 : .19):-.19)
     sun.shadow.needsUpdate=true
-    if(stage){
-      ui.toast(`${s.hook} • ${s.weather}`)
-      const tank=job.parts.find(p=>p.extra&&p.role==='cell')
-      v.set(tank.x,tank.y,tank.z).project(camera)
+    if(stage||heavy){
+      if(stage)ui.toast(`${s.hook} • ${s.weather}`)
+      const target=job.parts.find(p=>heavy?p.role==='pin':p.extra&&p.role==='cell')
+      v.set(target.x,target.y,target.z).project(camera)
       aim.set(v.x,v.y)
       cursor.style.left=(1+v.x)*50+'%'
       cursor.style.top=(1-v.y)*50+'%'
@@ -162,12 +167,12 @@ export async function playJobs(){
   }
   function command(cmd,value){
     if(cmd==='retry')return restart()
-    if(cmd==='pick'&&dialog==='result'&&stage<3&&s.choices.some(u=>u.id===value)){
+    if(cmd==='pick'&&dialog==='result'&&stage<route.length-1&&s.choices.some(u=>u.id===value)){
       build.push(value);bank+=s.bank;stage++
       return restart()
     }
     if(cmd==='seed'||cmd==='new'){
-      route=plan(cmd==='seed'?seedName(value)||s.seed:randomSeed())
+      route=schedule(cmd==='seed'?seedName(value)||s.seed:randomSeed())
       const url=new URL(location.href)
       url.searchParams.set('seed',route[0].seed)
       history.replaceState(null,'',url)
@@ -194,15 +199,15 @@ export async function playJobs(){
       try{localStorage.setItem('pyro.preferences',JSON.stringify(settings))}catch{}
       return ui.update(s)
     }
-    if(['foundry','sandbox'].includes(cmd)){
+    if(['foundry','sandbox','heavy','district'].includes(cmd)){
       const url=new URL(location.href)
       url.searchParams.set('mode',cmd)
       return location.assign(url)
     }
     if(dialog||job.finished())return
-    if(cmd==='tool'){space=release=false;s.charge=0;trigger=null;s.tool=value}
+    if(cmd==='tool'){job.unhook();space=release=false;s.charge=0;trigger=null;s.tool=value}
     if(cmd==='kick')kick=true
-    if(cmd==='exit'&&!job.escape())ui.toast(!job.playing()?'Light something first':
+    if(cmd==='exit'&&!job.escape())ui.toast(heavy&&!s.eligible?'Land 2 impacts and drop 2 posts, or drop 5 posts':!job.playing()?'Light something first':
       !s.eligible?'Take gold or drop five supports after entering':'Cross the teal line outside')
   }
   function point(e){
@@ -231,7 +236,7 @@ export async function playJobs(){
     if(e.code==='KeyL')walk.enter()
     if(e.code==='KeyQ')command('kick')
     if(e.code==='KeyE')command('exit')
-    if(/^[1-4]$/.test(e.key))command('tool',+e.key-1)
+    if(/^[1-5]$/.test(e.key))command('tool',+e.key-1)
   })
   window.addEventListener('keyup',e=>{if(e.code==='Space'&&space){space=false;release=true}})
   window.addEventListener('resize',resize)
@@ -243,7 +248,7 @@ export async function playJobs(){
     ray.setFromCamera(aim,camera);ray.far=19
     const hit=ray.intersectObjects(targets,false).find(h=>{
       const p=h.object.userData.part
-      return p&&!p.dead&&!p.rubble
+      return p&&!p.dead&&p!==s.hooked&&(!p.rubble||s.tool===4)
     })
     const p=hit?.object.userData.part,verb=kick?'kick':tools[s.tool]
     const close=p&&distance(p,job.player)<=reach[verb],held=space||trigger!==null
@@ -254,7 +259,13 @@ export async function playJobs(){
       if(!s.charge)sound.job({type:'charge'})
       s.charge=min(1,s.charge+dt/.74)
     }
-    if(kick||release&&['hammer','water'].includes(verb)||held&&verb!=='hammer'){
+    if(verb==='winch'){
+      if(held){
+        if(!s.hooked&&close)job.hook(p)
+        job.reel(ray.ray.direction,dt)
+        active=!!s.hooked
+      }else job.unhook(release?ray.ray.direction:null)
+    }else if(kick||release&&['hammer','water'].includes(verb)||held&&verb!=='hammer'){
       if(close)active=job.act(verb,p,dt,x/d,z/d,s.charge,hit.point)
       if(!close&&(held||release||kick))contact.textContent=p?'Step closer':''
       if(active&&(s.tool===0||s.tool===2)&&!kick){
@@ -266,13 +277,20 @@ export async function playJobs(){
     }
     if(!held)s.charge=0
     kick=release=false
+    const predicted=job.preview?.(s.tool===2&&p?.key&&!p.loose?p:null)
     contact.hidden=!p
-    cursor.classList.toggle('hot',!!close)
+    cursor.classList.toggle('hot',!!close&&(verb!=='winch'||grabbable(p)||!!s.hooked))
     if(p){
-      const label=p.vent?'Venting!':p.role==='safe'?p.cracked?'Gold • walk closer':`Lockbox • ${p.value}`:
+      const label=p.vent?'Venting!':p.loose?p.name:p.role==='safe'?p.cracked?'Gold • walk closer':`Lockbox • ${p.value}`:
         p.role==='support'?p.cut===1?'Notched support':'Support':p.name
       const gap=distance(p,job.player)-reach[verb]
-      contact.textContent=(!close?`Advance ${Math.max(.1,gap).toFixed(1)} m • `:'')+label+(p.burning?' • burning':p.heat>.58?' • hot':'')
+      const load=predicted?` • ${predicted} at risk`:p.stress&&!p.loose?` • ${Math.round(p.stress*100)}% load`:''
+      const prefix=s.hooked?'':!close?`Advance ${Math.max(.1,gap).toFixed(1)} m • `:verb==='winch'&&grabbable(p)?'Pull • ':''
+      contact.textContent=prefix+label+load+(p.burning?' • burning':p.heat>.58?' • hot':'')
+      // Keep the readout on-screen when aiming off-centre on a phone.
+      const edge=min(154,innerWidth*.48)
+      const x=(aim.x+1)*innerWidth*.5
+      contact.style.left=`calc(50% + ${max(edge-x,min(0,innerWidth-edge-x))}px)`
       contact.style.setProperty('--heat',`${100*(s.tool===2?p.cut:s.tool===1?p.consumed:p.heat)}%`)
     }
     s.goal=hint(p,held)
@@ -280,7 +298,17 @@ export async function playJobs(){
   }
   const touch=matchMedia('(pointer: coarse)').matches
   function hint(p,held){
-    if(s.phase==='warning')return !s.eligible?'Grab gold to unlock extraction':s.outside?'Extract now!':'Get across the teal line!'
+    if(s.phase==='warning')return !s.eligible?heavy?'Drop five supports to escape':'Grab gold to unlock extraction':s.outside?'Extract now!':'Get across the teal line!'
+    if(s.hooked)return s.charge<.95?'Keep holding • aim at a support':'Release to throw • aim a little high'
+    if(heavy){
+      if(s.eligible)return s.outside?'Extract or drop five posts for a full collapse':'Get outside or take more gold'
+      if(s.tool===2)return p?.cut===1?'Pull the notch with the winch':'Aim at a post • teal shows what could fall'
+      if(p?.role==='support'&&grabbable(p)&&s.tool===4)return 'Hold to wrench the weakened post free'
+      if(s.phase==='case'&&s.tool===4)return 'Hold a striped pin to drop its counterweight'
+      if(s.impacts<2)return 'Throw cargo at two different targets'
+      return 'Drop two posts • notch with cutter, then pull'
+    }
+    if(s.tool===4&&!s.eligible)return p?.role==='support'&&!grabbable(p)?'Notch the support with the cutter first':'Hold cargo to reel it in • release to throw'
     if(s.outside&&s.eligible)return s.loot===s.lootTotal?'Extract or drop five supports':'Extract or risk another box'
     if(s.loot===s.lootTotal)return 'All gold taken • get outside'
     if(s.loot&&!held&&!p?.cracked&&s.life>=38&&s.tool!==2){
@@ -315,6 +343,18 @@ export async function playJobs(){
       if(p)v.set(p.x,p.y,p.z)
       sound.job(e)
       switch(type){
+        case 'slam':
+          hitTimer=.22
+          ui.toast(`Impact • ${Math.round(e.energy)} J${heavy&&s.impacts<=2?` • ${s.impacts}/2`:''}`,900)
+          break
+        case 'shear':
+          if(bursts++<4)fx.burst(v,p.kind,tint[p.kind],.45,false)
+          sun.shadow.needsUpdate=true
+          break
+        case 'short':
+          fx.impact({...v,nx:0,ny:1,nz:0},'metal',1,true)
+          flash.color.setHex(0x8bdcff);flash.position.copy(v);flash.intensity=160
+          break
         case 'chain':
           if(p&&floats.length<14)floats.push({pos:v.clone(),amount:e.amount,life:1})
           break
@@ -334,7 +374,7 @@ export async function playJobs(){
           fx.burst(v,'metal',0xff7818,2.2,true)
           fx.pressure(v,e.radius,false,settings.quality)
           props.scorch(v,e.radius)
-          flash.position.copy(v);flash.intensity=220
+          flash.color.setHex(0xff973c);flash.position.copy(v);flash.intensity=220
           shake=.39;freeze=.052
           break
         case 'steam':fx.pressure(v,e.radius,true,settings.quality);fx.vapor(v,.6,4,true);break
@@ -347,7 +387,7 @@ export async function playJobs(){
           const dx=job.player.x-p.x,dz=job.player.z-p.z,k=e.power*19/max(.2,Math.hypot(dx,dz))
           walk.push(dx*k,dz*k);break
         }
-        case 'loot':ui.toast(`Gold secured • ${s.loot} / ${s.lootTotal} • Exit unlocked`);break
+        case 'loot':ui.toast(`Gold secured • ${s.loot} / ${s.lootTotal}${s.eligible?' • Exit unlocked':''}`);break
         case 'bounty':ui.toast(`${s.jackpot?'Jackpot':'Marked hit'} • +${e.bonus} × Heat`);sound.job({type:'cash'});break
         case 'warning':ui.toast('Last chance • get out!');break
         case 'shock':ui.toast('Another post down • time lost!');shake=.22;break
@@ -380,6 +420,60 @@ export async function playJobs(){
       impactAt=s.time+(settings.quality ? .042 : .093)
     }
     job.events.length=0
+  }
+  function rigging(w,h){
+    const screen=p=>{
+      v.copy(p).project(camera)
+      return v.z>0&&v.z<1
+    }
+    ctx.save()
+    ctx.lineWidth=2
+    if(s.hooked){
+      const b=s.hooked.body
+      if(screen(b.interpolatedPosition)){
+        const x=w*(1+v.x)/2,y=h*(1-v.y)/2
+        ctx.lineCap='round'
+        ctx.beginPath()
+        ctx.moveTo(w*.79,h*.58)
+        ctx.quadraticCurveTo((x+w*.79)/2,(y+h*.58)/2+36*(1-s.charge),x,y)
+        ctx.strokeStyle='#07161c';ctx.lineWidth=6;ctx.stroke()
+        ctx.strokeStyle='#a9b2ad';ctx.lineWidth=3;ctx.stroke()
+        ctx.setLineDash([6,10]);ctx.lineDashOffset=-s.time*120
+        ctx.strokeStyle='#18ffdd';ctx.stroke()
+        ctx.setLineDash([])
+        ctx.beginPath();ctx.arc(x,y,8,0,Math.PI*2);ctx.stroke()
+      }
+      // Free flight only. Stop the sight at the first fixed obstacle;
+      // a tumbling or ricocheting piece can still take a different path.
+      const speed=castVelocity(b,ray.ray.direction,s.charge)
+      const radius=min(.5,b.shapes[0].halfExtents.y)
+      for(let i=1;i<=22;i++){
+        const t=i*.052
+        v.copy(b.position).addScaledVector(speed,t)
+        v.y-=gravity*t*(t+1/60)*.5
+        const hit=v.y<=radius||job.parts.some(p=>!p.loose&&!p.dead&&p.body&&distance(p,v)<radius)
+        if(!screen(v))break
+        ctx.fillStyle=hit?'#ffb749':'#acfff4'
+        ctx.strokeStyle='#042526b0';ctx.lineWidth=2
+        ctx.beginPath();ctx.arc(w*(1+v.x)/2,h*(1-v.y)/2,hit?5:2.4,0,Math.PI*2)
+        ctx.stroke();ctx.fill()
+        if(hit)break
+      }
+    }else if(heavy){
+      for(const p of job.parts){
+        if(p.dead||p.loose||p.role!=='pin'&&!(p.stress>1))continue
+        if(!screen(p)||Math.abs(v.x)>.93||Math.abs(v.y)>.8)continue
+        const x=w*(1+v.x)/2,y=h*(1-v.y)/2
+        const hot=p.stress>1
+        ctx.strokeStyle=hot?'#ff6139':'#5affdf'
+        ctx.shadowBlur=5;ctx.shadowColor='#000'
+        ctx.beginPath();ctx.arc(x,y,15,0,Math.PI*2);ctx.stroke()
+        ctx.fillStyle=ctx.strokeStyle
+        ctx.textAlign='center';ctx.font='bold 15px "Barlow Condensed",sans-serif'
+        ctx.fillText(hot?'OVERLOAD':'PIN',x,y-22)
+      }
+    }
+    ctx.restore()
   }
   function overlay(dt){
     const w=layer.width,h=layer.height
@@ -419,6 +513,7 @@ export async function playJobs(){
       }
       water-=dt
     }
+    if(s.hooked||heavy)rigging(w,h)
     if(s.charge||hitTimer>0){
       ctx.save()
       ctx.translate(w*(1+aim.x)/2,h*(1-aim.y)/2)
@@ -439,7 +534,7 @@ export async function playJobs(){
     // Anchor the label to the box rather than the reticle. The safe can
     // still contain gold after a successful hit from across the aisle.
     let best=Infinity
-    if(job.playing()&&!dialog)for(const box of job.parts){
+    if(job.playing()&&!dialog&&!s.hooked)for(const box of job.parts){
       if(box.dead||box.role!=='safe')continue
       v.set(box.x,box.y,box.z).project(camera)
       if(v.z>=1||v.z<=0||Math.abs(v.x)>.87||Math.abs(v.y)>.78)continue
@@ -508,9 +603,9 @@ export async function playJobs(){
       }
       s.goal=s.reason
       const drift=motion()&&s.collapsed?1-Math.exp(-ending*.9):0
-      const distance=13.5+max(0,1-camera.aspect)*9+drift*1.55
+      const distance=(heavy?16:13.5)+max(0,1-camera.aspect)*9+drift*1.55
       camera.position.set(job.site.x+job.dir*(.6+drift*1.68),3.7+drift*1.5,job.site.z+job.dir*distance)
-      camera.lookAt(job.site.x,2.62-drift*.85,job.site.z)
+      camera.lookAt(job.site.x,(heavy?4.3:2.62)-drift*.85,job.site.z)
       if(ending>(s.collapsed?2.75:1.05))panel('result')
     }
     props.update(job)
@@ -582,7 +677,7 @@ export async function playJobs(){
     overlay(dt)
     action.charge=s.charge
     if(!job.finished())draw(s.time,artIndex[s.tool],active,true,action)
-    sound.update(dt,min(1,live.reduce((n,p)=>n+1/(4+p.distance*.08),0)),active&&s.tool!==1&&s.tool!==3,s.tool)
+    sound.update(dt,min(1,live.reduce((n,p)=>n+1/(4+p.distance*.08),0)),active&&s.tool!==1&&s.tool!==3,s.tool===4?5:s.tool)
     sound.music({heat:s.heat,phase:s.phase,life:s.life,chain:s.chain,enabled:settings.music&&!dialog})
     ui.update(s)
   }

@@ -103,3 +103,35 @@ Water held the largest share at 41% of expert gross. The most common upgrade, Sh
 * Both production Chromium suites passed (SwiftShader WebGL 2 and WebGPU). They now include a charged off-center hammer launch before the four-job `BOLT` route. In a separate hardware WebGPU check with reduced motion, I switched High → Performance → Balanced → High, launched the tank into an 18-hit chain and simulated a blank first frame on reload. Ironworks recovered in WebGL 2 compatibility mode.
 * The desktop and emulated portrait captures each collected gold and extracted. The portrait capture used touch input. The screenshots were taken under concurrent load; the 1080p capture measured 47.05 fps with p95 50 ms while both software-rendered browser suites were running.
 * Isolated `node capture.js --bench`, same RTX 4070 Laptop GPU and driver as above, WebGPU High confirmed, 1920 × 1080, seed `B`: **60.0 fps over 169 intervals, p95 16.8 ms**, retry to prep HUD 21 ms. The capture script now checks the backend and quality and fails on browser errors or unexpected fallback. These are short browser animation-frame measurements. They do not establish sustained performance on other GPUs or real phones. Impact sounds still need a listening pass.
+
+## Heavy Works
+
+### Research and implementation
+
+* [NVIDIA Blast stress solver](https://docs.omniverse.nvidia.com/kit/docs/blast-sdk/latest/docs/api/extensions/ext_stress.html): model fixed foundations and connections explicitly. Blender 5.1.2 exported 59 assemblies for the viaduct (69,680 triangles) and 59 for the plant (52,704). Each carries its own mass and a list of bearings. `structure.js` splits vertical load equally between surviving bearings, weakens capacity with damage and heat, and accumulates overload damage. The cutter shows the initial loss of support in teal. Secondary collisions and pieces wedging together make the final outcome less predictable.
+* [Box2D joint reactions](https://github.com/erincatto/box2d/blob/main/docs/joint.md): a beam with one end left uses a Cannon point-to-point constraint. The vertical reaction adds to the supporting part's load. Excess reaction or rotation breaks the joint. A damped spring reels in cargo and a finite impulse launches it; the guide includes lateral velocity and gravity. Collision damage uses the normal component of kinetic energy with reduced mass, with separate thresholds for glass, timber, latches and posts. A second bounce off the same target cannot earn another impact bonus.
+* [Epic's Chaos performance guide](https://dev.epicgames.com/community/learning/tutorials/KWeX/unreal-engine-a-tech-artist-s-playbook-for-chaos-performance): keep the detailed meshes batched, simulate only released assemblies and let sleeping bodies stop updating. [Three.js material nodes](https://threejs.org/docs/pages/MeshStandardNodeMaterial.html) let painted steel, worn fittings and char respond differently to the environment without a draw call per material. The cutter adds light along the silhouettes of affected pieces.
+* The game uses Cannon ES, simplified box colliders, tuned masses, gravity of 17 game units/s² and authored connections. It approximates load distribution and breakage. There is no arbitrary mesh fracture, elastic deformation or engineering stress analysis. The original six sites keep their quadrant collapses and gain winch interactions.
+
+### Observations and tuning
+
+* In the first production run, friction kept two released piers under the train. The score rose but the deck hardly moved. I shortened the reel distance for posts and added a single horizontal tug on first pull. On replay the center truss dropped, the tank car pitched forward and the left boxcar tilted. The plant's two towers leaned together as their service bridges fell. The portrait reticle label initially ran off the right edge; I clamped the readout and verified it at 390 × 844.
+* `node capture-heavy.js` drove the production build with mouse and keyboard, reduced motion and seed `BOLT`. Pull the latch, throw it left, clear the red tank from the aisle, cut the two inner front supports, pull them and back out. The final screenshot run banked **49,272** on the viaduct (9 distinct impacts) and **50,053** at the plant (7), with an upgrade between jobs and two escapes. The run used the two-post extraction option. `--phone` used emulated touch to pull, throw, earn hits and retry the first job. The screenshots below show the cutter forecast and the resulting cascades.
+
+![Cutter showing at-risk assemblies](heavy-bridge-scan.png)
+![Bridge after pulling the inner piers](heavy-bridge-wreck.png)
+![Boiler towers and fallen pipework](heavy-refinery-wreck.png)
+
+[Portrait view](heavy-phone-bridge.png) · [Winch under tension](heavy-bridge-pull.png) · [Twin boilers before release](heavy-refinery.png)
+
+### Verification
+
+* `npm test`: **101 passed**. Coverage includes decoded geometry and latch sightlines, load redistribution, joint release, momentum, sleeping cargo, both counterweight paths, optional early extraction and five-pier collapses. Production build passed; Vite still warns about the shared 1.17 MB minified chunk. Both SwiftShader Chromium suites passed on WebGL 2 and WebGPU, including switching to Heavy Works and retrying. The subsequent post tug and phone readout adjustments were exercised by the hardware captures and unit tests.
+* The original `npm run playtest` ran 4,000 jobs and six collapse probes in 171.83 seconds. All 13 checks passed. Expert median was 102,712.5 vs 17,912 for masher (5.73×); 108 of 800 expert jobs ended caught (13.5%). The old policies do not use the winch or enter Heavy Works. Their results measure regressions in the original route. Winch balance, human pacing and enjoyment still need player feedback.
+* Isolated production Chromium, NVIDIA GeForce RTX 4070 Laptop GPU, driver 617.14, WebGPU High, 1920 × 1080. `node capture-heavy.js --bench` starts sampling at the first post pull, without screenshots. `node capture.js --bench` samples the original extraction collapse. These are short browser frame-interval measurements; sustained performance and physical phones remain untested.
+
+| Scene | Intervals | FPS | p95 frame time |
+| --- | ---: | ---: | ---: |
+| Rail viaduct, two posts | 140 | 60.0 | 16.7 ms |
+| Twin boilers, two posts | 140 | 58.7 | 16.8 ms |
+| Central market, full collapse | 170 | 60.0 | 16.7 ms |
