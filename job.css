@@ -126,6 +126,15 @@
   max-width:min(420px,55%);text-align:center;border:none;border-bottom:2px solid var(--orange);
 }
 .job-toast.job-show{opacity:1;transform:translate(-50%,0)}
+.job-finish,.job-done>:not(.job-finish){display:none}
+.job-done .job-finish{
+  display:flex;align-items:center;gap:15px;align-self:center;margin-top:auto;
+  color:#66ffda;font:700 clamp(15px,2vw,24px)/1 var(--title);letter-spacing:1px;
+  padding:9px 18px;border-block:1px solid #fff4;background:#080d11bd;
+}
+.job-done.job-loss .job-finish{color:#ff8259}
+.job-finish strong{font:italic 900 clamp(26px,3.2vw,50px)/1 var(--title)}
+.job-finish span{color:white}
 
 /* Pause and job receipt */
 .job-panel{

@@ -1,9 +1,9 @@
 import * as T from 'three/webgpu'
-import {attribute,materialColor,uv,smoothstep,vec3,uniform} from 'three/tsl'
+import {attribute,materialColor,uv,smoothstep,vec3,uniform,texture} from 'three/tsl'
 import {identify} from './workshop.js'
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js'
 import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js'
-import {canvas,mapOf,seeded,weather} from './surfaces.js'
+import {canvas,mapOf,seeded,weather,noise} from './surfaces.js'
 import timber from './timber.webp'
 import patina from './patina.webp'
 
@@ -54,15 +54,50 @@ function atlas(wood,steel,assets){
   return map
 }
 
-function coating(map,glass,viewer){
+// Bake a tile of cracked carbon once: coarse fuel variation in red,
+// narrow fissures in green. UVs are fixed in each panel's rest pose.
+function charMap(){
+  const n=256,bytes=new Uint8ClampedArray(n*n*4)
+  const random=seeded(466),cells=16
+  const seeds=Float32Array.from({length:cells*cells*2},random)
+  for(let i=0;i<n*n;i++){
+    const u=(i%n)/n,v=(i>>8)/n
+    const grain=noise(u*256,v*256)
+    const x=u*cells+.14*grain,y=v*cells+.11*grain
+    let a=4,b=4
+    for(let j=Math.floor(y)-1;j<=Math.floor(y)+1;j++){
+      for(let k=Math.floor(x)-1;k<=Math.floor(x)+1;k++){
+        const id=2*((k&15)+16*(j&15))
+        const d=(k+seeds[id]-x)**2+(j+seeds[id+1]-y)**2
+        if(d<a){b=a;a=d}else if(d<b)b=d
+      }
+    }
+    const fuel=noise(u*16,v*16)*.52+noise(u*64,v*64)*.26+grain*.22
+    bytes[4*i]=fuel*255
+    bytes[4*i+1]=255*Math.exp(-39*(b-a))*(.4+grain)*T.MathUtils.smoothstep(fuel,.36,.67)
+    bytes[4*i+3]=255
+  }
+  const map=new T.DataTexture(new Uint8Array(bytes.buffer),n,n)
+  map.wrapS=map.wrapT=T.RepeatWrapping
+  map.generateMipmaps=true;map.minFilter=T.LinearMipmapLinearFilter;map.magFilter=T.LinearFilter
+  map.needsUpdate=true
+  return map
+}
+
+function coating(map,glass,viewer,char){
   const mat=new T.MeshStandardNodeMaterial({map,vertexColors:true,roughness:glass?.17:.72,
     metalness:glass?.36:.09,transparent:glass,opacity:glass?.41:1,depthWrite:!glass})
   const heat=attribute('damage','vec2')
-  const carbon=smoothstep(.05,.92,heat.y.add(heat.x.mul(.13)))
+  const ash=texture(char,attribute('burnUV','vec2'))
+  const damage=heat.y.add(heat.x.mul(.24))
+  const burn=damage.mul(ash.r.mul(1.26).add(.44))
+  const carbon=smoothstep(.13,.91,burn)
+  const embers=ash.g.mul(smoothstep(.22,.69,burn)).mul(heat.x)
   const glow=uv().x.greaterThan(.75).and(uv().y.greaterThan(.25)).and(uv().y.lessThan(.5))
   mat.colorNode=materialColor.rgb.mul(carbon.mul(.93).oneMinus())
   mat.emissiveNode=glow.select(attribute('color','vec3').mul(1.6),vec3(0)).mul(carbon.oneMinus())
-    .add(vec3(.86,.11,.012).mul(heat.x).mul(heat.y.mul(.5).add(.12).add(viewer.mul(1.6))))
+    .add(vec3(1,.116,.009).mul(heat.x).mul(ash.r.mul(.19).add(viewer.mul(1.6)).add(.018)))
+    .add(glass?vec3(0):vec3(2.1,.29,.021).mul(embers))
   return mat
 }
 
@@ -81,6 +116,7 @@ function batch(group,material,scene){
   const color=new T.BufferAttribute(new Float32Array(count*3),3)
   const damage=new T.BufferAttribute(new Float32Array(count*2),2).setUsage(T.DynamicDrawUsage)
   const tex=new T.BufferAttribute(new Float32Array(count*2),2)
+  const burnUV=new T.BufferAttribute(new Float32Array(count*2),2)
   const index=new Uint32Array(indices)
   let start=0,cursor=0
   for(const p of group){
@@ -92,12 +128,15 @@ function batch(group,material,scene){
       normal.setXYZ(j,n.getX(i)*dir,n.getY(i),n.getZ(i)*dir)
       color.setXYZ(j,c.getX(i),c.getY(i),c.getZ(i))
       tex.setXY(j,t.getX(i),t.getY(i))
+      const x=pos.getX(j),y=pos.getY(j),z=pos.getZ(j)
+      burnUV.setXY(j,x*.36+z*.19,y*.41-z*.32)
     }
     for(const i of p.source.index.array)index[cursor++]=start+i
     Object.assign(p,{pos,normal,damage,start,end:start+v.count})
     start+=v.count
   }
   g.setIndex(new T.BufferAttribute(index,1))
+  g.setAttribute('burnUV',burnUV)
   for(const [key,a] of Object.entries({position:pos,normal,color,damage,uv:tex}))g.setAttribute(key,a)
   g.computeBoundingSphere()
   const mesh=new T.Mesh(g,material)
@@ -111,7 +150,8 @@ export async function buildBlocks(scene,sites){
   const [wood,steel,...assets]=await Promise.all([image.loadAsync(timber),image.loadAsync(patina),
     ...styles.map(style=>loader.loadAsync(models[`./models/building-${style}.glb`]))])
   const map=atlas(wood,steel,assets)
-  const viewer=uniform(0),opaque=coating(map,false,viewer),glass=coating(map,true,viewer)
+  const viewer=uniform(0),char=charMap()
+  const opaque=coating(map,false,viewer,char),glass=coating(map,true,viewer,char)
   const parts=[],pickables=[]
   for(const [site,s] of sites.entries()){
     const dir=s.yaw?-1:1
@@ -185,9 +225,9 @@ export async function buildBlocks(scene,sites){
   function pose(p){
     const {pos,normal,start,end,source}=p
     const proxy=pickables[p.index]
-    proxy.position.set(p.x,p.y,p.z)
+    proxy.position.copy(p.loose?p.body.interpolatedPosition:p)
     proxy.quaternion.identity()
-    if(p.loose)proxy.quaternion.copy(p.body.quaternion)
+    if(p.loose)proxy.quaternion.copy(p.body.interpolatedQuaternion)
     if(p.dir<0)proxy.rotateY(Math.PI)
     proxy.updateMatrixWorld()
     for(let j=start;j<end;j++){

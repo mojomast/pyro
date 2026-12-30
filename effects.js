@@ -385,6 +385,41 @@ export function createEffects(scene) {
       p.v.set(dx*9,random(.3,1.5),dz*9)
     }
   }
+  // The pressure front expands along the floor. Ejecta travel ahead of
+  // the slower, rising dust rather than filling the centre of the blast.
+  function pressure(pos,radius,steam,quality){
+    const n=quality?42:18
+    for(let i=0;i<n;i++){
+      const angle=TAU*(i+Math.random())/n,x=Math.cos(angle),z=Math.sin(angle)
+      const p=puff(pos,steam?mist:dust,steam?'steam':'dust',random(.56,1.21),false)
+      const speed=radius*random(2.1,2.85)
+      p.pos.y=.08
+      p.v.set(x*speed,random(.08,.8),z*speed)
+      p.life=random(.48,.98)
+      if(steam)continue
+      const c=spark(pos,0xff9b36,'metal',0,0,false)
+      c.v.set(x*speed,random(.2,6),z*speed)
+      c.size*=1.45
+    }
+  }
+  const normal=new THREE.Vector3()
+  function impact(point,material,power,hot){
+    normal.set(point.nx,point.ny,point.nz)
+    const kind=debrisKind(material),metal=kind==='metal',glass=kind==='glass'
+    const size=.26+power*.8
+    for(let i=count(2+4*power);i>0;i--){
+      const p=puff(point,dust,'dust',random(.36,1.18)*size,true)
+      p.life=random(.46,1.15)
+      p.v.addScaledVector(normal,random(1.6,4)*size)
+    }
+    if(metal||glass||hot){
+      for(let i=count((metal?27:12)*size);i>0;i--){
+        const p=spark(point,hot||metal?0xff9a37:0xcceeff,kind,random(.85,5)*size,.7,false)
+        p.v.addScaledVector(normal,random(1.4,4)*size-p.v.dot(normal))
+      }
+    }
+    chips(point,kind,hot?0xff6611:dust,size*.86,hot,normal)
+  }
   function work(pos,tool,kind,dt){
     if(tool.hot)fire(pos,.33,tool.color,'metal')
     if(kind==='metal'&&tool.mode!=='heat'){
@@ -411,8 +446,12 @@ export function createEffects(scene) {
     for (let i = hot?count((20 + fuel.sparks * 1.65) * speed):0; i > 0; i--) {
       spark(position, color, material, random(1.4, 7.8) * speed, 0.78, i % 4 === 0)
     }
+    chips(position,material,color,speed,hot)
+  }
+  function chips(position,material,color,speed,hot,direction){
+    const fuel=fuels[material]||fuels.wood
     if (!fragments.has(fuel.shape)) fragments.set(fuel.shape, fragmentMesh(scene, fuel.shape))
-    const pieces = fuel.shape === 'shard' ? 26 : 15
+    const pieces = direction ? 9 : fuel.shape === 'shard' ? 26 : 15
     for (let i = count(pieces * speed); i > 0; i--) {
       const p = debris.spawn(position, color, random(1.64, 3.2), random(0.05, 0.21) * speed, material)
       p.fuel = fuel
@@ -424,6 +463,7 @@ export function createEffects(scene) {
       p.angle = p.seed
       p.hits = 0
       scatter(p, random(1.2, 5.7) * speed, 1.03)
+      if(direction)p.v.addScaledVector(direction,random(.7,3.4)*speed-p.v.dot(direction))
     }
   }
 
@@ -592,5 +632,5 @@ export function createEffects(scene) {
     update(0, 0)
   }
 
-  return { update, fire, burst, clear, vapor, dustWave, work }
+  return { update, fire, burst, clear, vapor, dustWave, work, pressure, impact }
 }

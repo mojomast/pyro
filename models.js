@@ -16,10 +16,14 @@ const imageLoader=new T.ImageLoader()
 let textures
 const bands=[0,69,129,190,242,294,355,409,461,512]
 
-export async function lighting(scene){
+export async function workshopEnvironment(){
   const env=await new HDRLoader().loadAsync(reflection)
   env.mapping=T.EquirectangularReflectionMapping
-  scene.environment=env
+  return env
+}
+
+export async function lighting(scene){
+  scene.environment=await workshopEnvironment()
   scene.environmentIntensity=.36
 }
 

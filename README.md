@@ -35,7 +35,7 @@ Start in Central market. Take as long as you like to scout, move crates and notc
 | WASD / Shift | Walk / sprint. Right-drag or use arrows to look. L locks the mouse. Esc releases it. |
 | Left mouse / Space | Work at the reticle. On a touchscreen use the two sticks and press the scene. |
 | 1 · Torch | Start fires. Aim through a burning part to steer heat into its neighbors. |
-| 2 · Hammer | Hold to wind up. Release to strike, break a lock or launch loose cargo. |
+| 2 · Hammer | Hold until the reticle ring turns gold, then release. Hit the middle for a straight launch or clip an edge to add spin. |
 | 3 · Cutter | Hold on a striped support to weaken it. Your cuts bias the direction of the fall. |
 | 4 · Water | Quench fire and venting tanks. Hot glass shatters; hot steel makes steam. Try spraying a hot lock. |
 | Q · Kick | Send a crate, tank or sandbag down the aisle. Sand smothers nearby fire on impact. |
@@ -46,7 +46,7 @@ Spreading fire and destruction grow Heat up to ×8. Switching methods builds it 
 
 **Try a bounty run.** Start by heating and spraying a lock, then collect the gold. Now every 30 seconds since ignition adds another 1,000 × Heat to each marked hit. Keep the frame standing, chase the gold markers and save a few targets for the two-minute jackpot. In a normal job the final tier pays 4,450 × Heat per mark.
 
-Two lost supports in a corner drop that section. Five start the final countdown. Each additional failure costs time, and staying under the failing roof costs health. Loot doubles in the last five seconds. Leave early for a smaller payout, or wait for the collapse bonus.
+Two lost supports in a corner drop that section. Five start the final countdown. Each additional failure costs time, and staying under the failing roof costs health. Loot doubles in the last five seconds. Leave early for a smaller payout, or wait for the collapse bonus. The final collapse starts on the side you weakened with cuts. If the cuts balance out, the last failed pier sets the direction.
 
 ![The charred roof falling over the market after extraction](market-bench-collapse.png)
 
@@ -56,7 +56,9 @@ Pick one of three upgrades after each of the first three jobs. Builds last one r
 
 Enter a seed in Pause, or open `/?seed=BOLT`. **Share** copies a URL for the same route, cargo, wind, rain, twist and draft sequence given the same picks. Scores are local to the browser (`pyro.runs.v1`); reload starts a fresh attempt. Pause also controls the procedural soundtrack, effects, camera shake and rendering quality. Phones start on Performance. Reduced motion suppresses camera jolts, head bob and the slow-motion finish.
 
-The simulation in `job-sim.js` runs independently of Three.js. `impacts.js` uses Cannon ES rigid bodies with simplified box colliders for thrown and falling assemblies. Chips and dust are visual effects. Only the current job's building participates. These are accelerated arcade rules.
+High quality on WebGPU adds bloom and color grading. Balanced keeps environment reflections with a smaller drawing buffer. Performance skips both passes and reduces particle counts. All settings keep the same controls, physics and rewards.
+
+The simulation in `job-sim.js` runs independently of Three.js. `impacts.js` steps Cannon ES rigid bodies at 60 Hz and interpolates the visible poses. Large assemblies use simplified box colliders. The strongest collisions throw chips and dust from the contact point and play a directional impact sound. Small fragments and blast residue are cosmetic. Only the current job's building participates.
 
 ## Materials sandbox
 
@@ -159,6 +161,6 @@ npm run test:browser -- --gpu
 
 The browser tests cover a seeded four-job run, contracts, cutaway inspection, movement, upgrades, district navigation and collapse, sandbox editing and weather, saved progress, and recovery from a blank frame.
 
-Run `npm run playtest` for the headless balance sweep or append `-- --quick` for a small sample. The bots approximate movement and aiming; they use the same job simulation and packed bounds as the game. See [PLAYTEST.md](PLAYTEST.md) for measurements, assumptions and tuning history. `node capture.js` takes production screenshots. `node capture.js --bench` accelerates the lead-in, then measures browser frame intervals at normal speed during a 1080p collapse.
+Run `npm run playtest` for the headless balance sweep or append `-- --quick` for a small sample. The bots approximate movement and aiming; they use the same job simulation and packed bounds as the game. See [PLAYTEST.md](PLAYTEST.md) for measurements, assumptions and tuning history. `node capture.js` takes production screenshots. `node capture.js --bench` requires WebGPU on High. It accelerates the lead-in, then measures browser frame intervals at normal speed during a 1080p collapse.
 
 `npm run playtest -- --hunt` plays a separate bounty-focused `BOLT` route. `node capture.js --phone` drives a portrait pickup and extraction with emulated touch controls.

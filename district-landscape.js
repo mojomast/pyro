@@ -228,7 +228,8 @@ export function buildLandscape(scene, sites) {
   const lights = batch('Practical lights', cube, unlit)
   const small = batch('Trim and inlays', cube, metal)
   const wires = batch('Wire and rods', new T.CylinderGeometry(.5,.5,1,5,1,true), metal)
-  const paving = batch('Concrete', cube, new T.MeshStandardMaterial({map:slab, roughness:.92, bumpMap:slab, bumpScale:.018}))
+  const concrete = new T.MeshStandardMaterial({map:slab,roughness:.92,bumpMap:slab,bumpScale:.018})
+  const paving = batch('Concrete', cube, concrete)
   const ao = batch('Contact shadows', flat, new T.MeshBasicMaterial({
     map:mask((x,y) => .72 * (1 - smooth(clamp((Math.hypot(x,y)-.23)/.77)))),
     transparent:true, depthWrite:false, fog:false
@@ -648,6 +649,12 @@ export function buildLandscape(scene, sites) {
   scene.add(root)
   return {
     colliders,
+    rain(wet){
+      concrete.roughness=wet ? .29 : .92
+      concrete.color.setScalar(wet ? .56 : 1)
+      street.material.roughness=wet ? .42 : 1
+      street.material.color.setHex(wet?0x535d6b:0x777d85)
+    },
     update(time) {
       const pulse = Math.max(0, Math.cos(time*3.36))**5
       beacon.color.setRGB(.28+2.5*pulse,.015+.066*pulse,.009)

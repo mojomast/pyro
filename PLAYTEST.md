@@ -67,3 +67,39 @@ The six additional demolition probes start without upgrades, notch three support
 `node capture.js` banked 9,913 on desktop; `node capture.js --phone` banked 9,683 using touch events on the scene, move stick, sprayer and Extract at 390 × 844. The first phone script had missed the return to the exit under load. The revised script uses touch input and waits for the HUD at each crossing. R to prep HUD took 28 ms and 25 ms respectively. These measure HUD response, not input-to-photon latency. [Portrait capture](market-phone-live.png).
 
 `node capture.js --bench` used Chromium WebGPU, High, 1920 × 1080 drawing buffer, **GeForce RTX 4070 Laptop GPU** (driver 617.14, adapter reported NVIDIA Lovelace). Seed `B`, five failed market supports, accelerated lead-in, normal frame clock from extraction through the collapse. The isolated final sample was **60.0 fps over 167 frame intervals, p95 16.7 ms**. Retry took 26 ms. An earlier concurrent run measured 48.6 fps, p95 49.9 ms. I restricted mesh updates to awake bodies and their final poses, throttled shadow refreshes, and used pooled dust particles. The separate [screenshot](market-bench-collapse.png) run included capture overhead. These are short animation-frame samples on this laptop. Performance on other GPUs, sustained heavy fire, and physical phones remains unverified.
+
+## Physics and presentation pass
+
+### Research and design choices
+
+* [Glenn Fiedler, Fix Your Timestep!](https://gafferongames.com/post/fix_your_timestep/) — Cannon’s elapsed-time overload can stop early based on wall time. An accumulator now advances the solver in 1/60 s steps and interpolates poses for drawing, especially during slow motion. The job’s 50 ms substeps bound the work. The browser still caps elapsed time after a stall. Only rigid-body integration uses this fixed rate.
+* [NVIDIA Blast, support model](https://docs.omniverse.nvidia.com/kit/docs/blast-sdk/latest/docs/api/introduction.html) — keep structural pieces separate from small visual fragments. Ironworks uses its existing four support zones and prebuilt assemblies. At the finish, release times follow distance along the direction of the cuts, with extra lag for the roof. This is an authored arcade effect; it does not solve stress or fracture arbitrary geometry.
+* [Riot Games, Visual Effects](https://www.riotgames.com/en/artedu/visual-effects) — prioritize what the player needs to read. Use the strongest collision in a frame for the contact burst, pan the sound with the camera and limit repeated hits. Show charge at the point of aim. Clear controls during the collapse and keep the bank visible.
+* [Three.js BloomNode](https://threejs.org/docs/pages/BloomNode.html) — isolate bright pixels in linear HDR before display conversion. Start the blur at quarter resolution on High WebGPU. Leave the HUD outside the effect. WebGL 2 and Performance retain contact shadows, surface damage, particles and the same gameplay.
+
+The first captures showed a tree obscuring the left side of the fall and an even orange crack pattern across glass and wood. I brought the camera nearer the aisle, reduced the glow, masked it by local fuel variation and removed glowing fissures from glass. The camera stays still during the finish when motion is disabled.
+
+### Repeat of the 200-seed sweep
+
+All 13 checks passed in `npm run playtest` (4,000 jobs, six setup probes, 188.33 s). Same seeds and scoring rules as above. Bots now aim through the middle of the target to supply a surface strike point. They still omit line-of-sight tests and obstacles. Results include this change to the input model, the rotated crush check and lower damage under the failing roof (10 → 9 health/s, 29 → 24 during last call, before job scaling).
+
+| Measure | Previous | Revised |
+| --- | ---: | ---: |
+| Expert median bank per job | 100,424.5 | 102,712.5 |
+| Masher median bank per job | 18,490 | 17,912 |
+| Expert advantage per job | 5.43× | 5.73× |
+| Expert caught | 193/800 | 108/800 |
+| Experts escaping all four | 46/200 | 104/200 |
+| Expert median live run | 111.86 s | 115.84 s |
+| Cautious escapes | 800/800 | 800/800 |
+| Maximum unattended bank | 966 | 966 |
+| Successful collapse setups | 6/6 | 6/6 |
+
+Water held the largest share at 41% of expert gross. The most common upgrade, Shear line, appeared in 75 of 104 four-escape builds. Maximum decision gap was 5.05 s; excluding marks and last call, the worst expert gap was 11.5 s. The separate `BOLT` hunt banked 242,396 with 20 boxes, 56 marks, three jackpots and four escapes in 526.77 live seconds. Fast routes remain short. These measurements track balance and pacing; player enjoyment still needs human feedback.
+
+### Verification after the changes
+
+* 87 unit tests passed. New coverage includes mirrored collapse order, spin direction and speed, contact data, rotated crush bounds, fixed steps at 30 and 120 Hz and interpolation. The production build passed with Vite’s existing size warning (1.17 MB minified shared chunk).
+* Both production Chromium suites passed (SwiftShader WebGL 2 and WebGPU). They now include a charged off-center hammer launch before the four-job `BOLT` route. In a separate hardware WebGPU check with reduced motion, I switched High → Performance → Balanced → High, launched the tank into an 18-hit chain and simulated a blank first frame on reload. Ironworks recovered in WebGL 2 compatibility mode.
+* The desktop and emulated portrait captures each collected gold and extracted. The portrait capture used touch input. The screenshots were taken under concurrent load; the 1080p capture measured 47.05 fps with p95 50 ms while both software-rendered browser suites were running.
+* Isolated `node capture.js --bench`, same RTX 4070 Laptop GPU and driver as above, WebGPU High confirmed, 1920 × 1080, seed `B`: **60.0 fps over 169 intervals, p95 16.8 ms**, retry to prep HUD 21 ms. The capture script now checks the backend and quality and fails on browser errors or unexpected fallback. These are short browser animation-frame measurements. They do not establish sustained performance on other GPUs or real phones. Impact sounds still need a listening pass.

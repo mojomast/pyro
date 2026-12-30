@@ -6,6 +6,7 @@ import {held} from './arsenal.js'
 import {Sound} from './sound.js'
 import {buildLandscape} from './district-landscape.js'
 import {buildBlocks} from './district-mesh.js'
+import {workshopEnvironment} from './models.js'
 import {sites,collision} from './district-map.js'
 import {createJob,tools,reach,distance,bountyValue} from './job-sim.js'
 import {jobProps} from './job-props.js'
@@ -31,20 +32,36 @@ export async function playJobs(){
   sound.mute(settings.muted)
   const scene=new T.Scene(),camera=new T.PerspectiveCamera(70,1,.055,280)
   scene.fog=new T.FogExp2(0x928894,.012)
-  const sun=new T.DirectionalLight(0xffcf9c,3.2)
-  sun.position.set(-38,50,29)
+  const sun=new T.DirectionalLight(0xffbd83,3.2)
   sun.castShadow=true
   sun.shadow.autoUpdate=false
   sun.shadow.needsUpdate=true
-  Object.assign(sun.shadow.camera,{left:-57,right:57,top:53,bottom:-53,near:.5,far:150})
+  Object.assign(sun.shadow.camera,{left:-22,right:22,top:22,bottom:-22,near:.5,far:120})
   sun.shadow.camera.updateProjectionMatrix()
   sun.shadow.mapSize.setScalar(settings.quality?2048:1024)
   sun.shadow.bias=-.00023;sun.shadow.normalBias=.021
-  const lights=Array.from({length:3},()=>new T.PointLight(0xff7320,0,12))
+  const lights=Array.from({length:3},()=>new T.PointLight(0xff812e,0,12))
   const flash=new T.PointLight(0xff973c,0,16)
-  scene.add(sun,new T.HemisphereLight(0xc7dfff,0x936155,1.55),flash,...lights)
+  const fill=new T.HemisphereLight(0xb7d8ff,0x95675a,1.48)
+  scene.add(sun,sun.target,fill,flash,...lights)
+  let environment
+  async function reflections(){
+    let map=null
+    if(settings.quality&&display.backend==='WebGPU'){
+      environment??=workshopEnvironment().catch(error=>{
+        console.warn('Environment reflections unavailable:',error)
+        return null
+      })
+      map=await environment
+    }
+    scene.environment=settings.quality&&display.backend==='WebGPU'?map:null
+    scene.environmentIntensity=.18
+    fill.intensity=scene.environment?1.06:1.48
+  }
+  const reflectionLoad=reflections()
   const pending=buildBlocks(scene,sites),landscape=buildLandscape(scene,sites)
   const blocks=await pending,props=jobProps(scene)
+  await reflectionLoad
   const fx=createEffects(scene),draw=held($('held')),ui=jobUI(command)
   const tag=document.createElement('div')
   tag.id='job-pickup'
@@ -72,6 +89,8 @@ export async function playJobs(){
   }
   let job,s,barriers,targets,dialog='',trigger=null,space=false,release=false,kick=false
   let shake=0,freeze=0,ending=0,slow=0,water=0,shadowAt=0,last=performance.now()
+  let hitTimer=0,impactAt=0
+  const sprayTarget=new T.Vector3(),listenerRight=new T.Vector3()
   const motion=()=>settings.shake&&!reduced
   const walk=createWalk({camera,element:arena,paused:()=>!!dialog||job?.finished(),motion,
     district:{move:(pos,x,z)=>barriers?.move(pos,x,z)},onChange:stop})
@@ -111,13 +130,21 @@ export async function playJobs(){
     s=job.s
     Object.assign(s,settings,{backend:display.backend,totalBank:bank,record:records.best||0,splitBest:records[job.site.style]||0,
       choices:offers(s.seed,s.job,build),build:build.map(id=>upgrades.find(u=>u.id===id))})
-    scene.fog.density=s.weather==='Rain'?.021:.012
-    sun.intensity=s.weather==='Rain'?2.3:3.2
+    const wet=s.weather==='Rain'
+    scene.fog.density=wet?.024:.013
+    scene.fog.color.setHex(wet?0x68788e:0x887b86)
+    landscape.rain(wet)
+    sun.target.position.set(job.site.x,1,job.site.z)
+    sun.position.set(job.site.x-34,35,job.site.z+job.dir*26)
+    sun.intensity=wet?1.4:2.85
+    sun.color.setHex(wet?0xc9dcf6:0xffbd83)
     props.reset(job)
     for(const p of job.parts)if(!p.extra)blocks.pose(p)
     targets=[...job.parts.filter(p=>!p.extra).map(p=>blocks.pickables[p.index]),...props.pickables]
     barriers=collision([...job.parts,...blocks.parts.filter(p=>p.site!==index)],landscape.colliders)
     shake=freeze=ending=slow=water=shadowAt=flash.intensity=0
+    hitTimer=impactAt=0
+    for(const light of lights)light.intensity=0
     floats.length=sparks.length=0
     for(const key in action)action[key]=0
     fx.clear()
@@ -161,7 +188,7 @@ export async function playJobs(){
     if(['mute','shake','quality','music'].includes(cmd)){
       if(cmd==='mute')sound.mute(settings.muted=!settings.muted)
       if(cmd==='music')settings.music=!settings.music
-      if(cmd==='quality'){settings.quality=(settings.quality+1)%3;resize()}
+      if(cmd==='quality'){settings.quality=(settings.quality+1)%3;resize();reflections()}
       if(cmd==='shake')settings.shake=!settings.shake
       Object.assign(s,settings)
       try{localStorage.setItem('pyro.preferences',JSON.stringify(settings))}catch{}
@@ -228,7 +255,7 @@ export async function playJobs(){
       s.charge=min(1,s.charge+dt/.74)
     }
     if(kick||release&&['hammer','water'].includes(verb)||held&&verb!=='hammer'){
-      if(close)active=job.act(verb,p,dt,x/d,z/d,s.charge)
+      if(close)active=job.act(verb,p,dt,x/d,z/d,s.charge,hit.point)
       if(!close&&(held||release||kick))contact.textContent=p?'Step closer':''
       if(active&&(s.tool===0||s.tool===2)&&!kick){
         p.spot=spot.clone()
@@ -278,9 +305,13 @@ export async function playJobs(){
     return touch?'Use the hammer on gold lockboxes':'2 • Smash a gold box, then get out'
   }
   function events(){
-    let bursts=0
+    let bursts=0,loudest=null
     for(const e of job.events){
       const {type,p}=e
+      if(type==='impact'){
+        if(!loudest||e.point.energy>loudest.point.energy)loudest=e
+        continue
+      }
       if(p)v.set(p.x,p.y,p.z)
       sound.job(e)
       switch(type){
@@ -289,7 +320,9 @@ export async function playJobs(){
           break
         case 'hit':case 'kick':
           freeze=.035+.055*e.power;shake=.12+e.power*.15
-          fx.burst(spot,p.kind,tint[p.kind],.21+.35*e.power)
+          hitTimer=.19
+          fx.impact({x:spot.x,y:spot.y,z:spot.z,nx:-ray.ray.direction.x,ny:-ray.ray.direction.y,
+            nz:-ray.ray.direction.z},p.kind,.28+.72*e.power,p.burning)
           break
         case 'break':
           if(bursts++<4){fx.burst(v,p.kind,tint[p.kind],.72,e.hot);sound.burst(debrisKind(p.kind))}
@@ -299,13 +332,16 @@ export async function playJobs(){
         case 'open':if(!p.dead)ui.toast('Lock open • walk up to the gold',1500);break
         case 'blast':
           fx.burst(v,'metal',0xff7818,2.2,true)
+          fx.pressure(v,e.radius,false,settings.quality)
+          props.scorch(v,e.radius)
           flash.position.copy(v);flash.intensity=220
           shake=.39;freeze=.052
           break
-        case 'steam':case 'sand':fx.vapor(v,.6,4,type==='steam');break
-        case 'splash':water=.21;fx.vapor(spot,.19,3,true);break
+        case 'steam':fx.pressure(v,e.radius,true,settings.quality);fx.vapor(v,.6,4,true);break
+        case 'sand':fx.vapor(v,.6,4);break
+        case 'splash':water=.24;sprayTarget.copy(spot);fx.vapor(spot,.19,3,true);break
         case 'ember':sparks.push({from:v.clone(),to:e.to,t:0});break
-        case 'cut':ui.toast('Support notched • '+s.prep+' cuts left');break
+        case 'cut':hitTimer=.16;ui.toast('Support notched • '+s.prep+' cuts left');break
         case 'hurt':action.hurt=1;shake=.14;break
         case 'push':{
           const dx=job.player.x-p.x,dz=job.player.z-p.z,k=e.power*19/max(.2,Math.hypot(dx,dz))
@@ -321,20 +357,35 @@ export async function playJobs(){
           break
         case 'escape':case 'caught':
           tally()
-          ui.toast(`${type==='escape'?'Escaped':'Caught'} • ${s.bank.toLocaleString('en-US')} banked`)
           stop();cursor.hidden=$('held').hidden=true
           break
         case 'collapse':
           slow=motion() ? .72 : 0;shake=.38
-          s.dustAt=s.time+.4
+          s.dustAt=s.time+.52
           break
       }
+    }
+    // A collapsing bay may register dozens of contacts at once. Let its
+    // strongest hit read clearly and keep audio/particle budgets bounded.
+    if(loudest&&s.time>=impactAt){
+      const {point,source,p}=loudest
+      const kind=['metal','glass'].includes(p.kind)?p.kind:source.kind
+      const power=min(1,Math.sqrt(point.energy/210))
+      listenerRight.setFromMatrixColumn(camera.matrixWorld,0)
+      v.copy(point).sub(camera.position)
+      const gain=1/(1+.004*v.lengthSq()),pan=.83*v.normalize().dot(listenerRight)
+      sound.job({type:'impact',kind,power,pan,gain})
+      fx.impact(point,kind,power,source.burning||p.burning)
+      if(power>.76)shake=max(shake,.16*power*gain)
+      impactAt=s.time+(settings.quality ? .042 : .093)
     }
     job.events.length=0
   }
   function overlay(dt){
     const w=layer.width,h=layer.height
     ctx.clearRect(0,0,w,h)
+    tag.hidden=true
+    if(job.finished())return
     if(s.weather==='Rain'&&(s.outside||s.lost>=5)){
       ctx.strokeStyle='#b6deff57';ctx.lineWidth=1;ctx.beginPath()
       for(let i=0;i<155;i++){
@@ -349,14 +400,44 @@ export async function playJobs(){
       ctx.fillStyle=grad;ctx.fillRect(0,0,w,h)
     }
     if(water>0){
-      ctx.lineWidth=6;ctx.strokeStyle=`rgba(160,225,255,${water*4})`
-      ctx.beginPath();ctx.moveTo(w*.79,h*.58);ctx.lineTo(w*(1+aim.x)/2,h*(1-aim.y)/2);ctx.stroke()
+      v.copy(sprayTarget).project(camera)
+      if(v.z<1&&v.z>0){
+        const x=w*(1+v.x)/2,y=h*(1-v.y)/2
+        ctx.save()
+        ctx.lineCap='round'
+        ctx.setLineDash([11,5,4,3,24,7])
+        for(let i=0;i<11;i++){
+          const spread=sin(i*12.3+s.time*51)*13
+          ctx.lineWidth=i%3+1
+          ctx.lineDashOffset=water*2700+i*47
+          ctx.strokeStyle=`rgba(${i%2?138:211},229,255,${water*2.5})`
+          ctx.beginPath();ctx.moveTo(w*.79,h*.58)
+          ctx.quadraticCurveTo((w*.79+x)/2+spread,(h*.58+y)/2-34+spread,x+spread,y+cos(i*19)*12)
+          ctx.stroke()
+        }
+        ctx.restore()
+      }
       water-=dt
+    }
+    if(s.charge||hitTimer>0){
+      ctx.save()
+      ctx.translate(w*(1+aim.x)/2,h*(1-aim.y)/2)
+      ctx.lineWidth=3
+      if(s.charge){
+        ctx.strokeStyle=s.charge>.76?'#ffdf73':'#ff792e'
+        ctx.beginPath();ctx.arc(0,0,17,-Math.PI/2,Math.PI*(2*s.charge-.5));ctx.stroke()
+      }else{
+        ctx.globalAlpha=min(1,hitTimer*10);ctx.strokeStyle='#ffda88'
+        for(let i=0;i<4;i++){
+          ctx.beginPath();ctx.moveTo(11,11);ctx.lineTo(18,18);ctx.stroke()
+          ctx.rotate(Math.PI/2)
+        }
+      }
+      ctx.restore()
     }
     ctx.textAlign='center';ctx.font='bold 21px "Barlow Condensed",sans-serif'
     // Anchor the label to the box rather than the reticle. The safe can
     // still contain gold after a successful hit from across the aisle.
-    tag.hidden=true
     let best=Infinity
     if(job.playing()&&!dialog)for(const box of job.parts){
       if(box.dead||box.role!=='safe')continue
@@ -411,20 +492,25 @@ export async function playJobs(){
   function update(real){
     const dt=freeze>0?0:real*(slow>0?.29:1)
     freeze-=real;slow-=real
+    hitTimer-=real
     for(const key of ['swing','kick','hurt'])action[key]=max(0,action[key]-dt*2.6)
     walk.update(dt)
     const active=!job.finished()&&dt>0&&aimTool(dt)
     job.step(dt)
+    job.physics.interpolate()
     events()
     if(job.finished()){
       ending+=real
       if(s.dustAt&&s.time>=s.dustAt){
         s.dustAt=0
-        fx.dustWave(v.set(job.site.x,0,job.site.z),settings.quality?112:52)
+        fx.dustWave(v.set(job.site.x,0,job.site.z),settings.quality?94:46)
+        shake=.3
       }
       s.goal=s.reason
-      camera.position.set(job.site.x+job.dir*2,4.6,job.site.z+job.dir*15)
-      camera.lookAt(job.site.x,2.4,job.site.z)
+      const drift=motion()&&s.collapsed?1-Math.exp(-ending*.9):0
+      const distance=13.5+max(0,1-camera.aspect)*9+drift*1.55
+      camera.position.set(job.site.x+job.dir*(.6+drift*1.68),3.7+drift*1.5,job.site.z+job.dir*distance)
+      camera.lookAt(job.site.x,2.62-drift*.85,job.site.z)
       if(ending>(s.collapsed?2.75:1.05))panel('result')
     }
     props.update(job)
@@ -447,11 +533,26 @@ export async function playJobs(){
       p.distance=p.center.distanceToSquared(camera.position)
       live.push(p)
     }
-    if(moving&&s.time>shadowAt){sun.shadow.needsUpdate=true;shadowAt=s.time+(settings.quality?.18:.32)}
+    if(moving&&s.time>shadowAt){sun.shadow.needsUpdate=true;shadowAt=s.time+(settings.quality ? .084 : .27)}
     live.sort((a,b)=>a.distance-b.distance)
-    for(const p of live.slice(0,settings.quality?21:10)){
-      const size=min(2.65,1+(p.size?.length()??1)*.36)
-      fx.fire(!p.loose&&p.spot||p.center,size,tint[p.kind],p.kind)
+    // Give the closest sources first claim on the fluid atlas, then run
+    // smaller tongues along broad sills instead of one flame at the centre.
+    const limit=settings.quality?22:10
+    let spare=limit-live.length
+    for(let i=0;i<min(limit,live.length);i++){
+      const p=live[i],wide=p.size&&max(p.size.x,p.size.z)
+      const size=min(2.62,1+(p.size?.length()??1)*.36)*(.93+.14*sin(p.id*17.1)+.07*sin(s.time*4+p.id))
+      const root=!p.loose&&p.spot||p.center
+      fx.fire(root,size,tint[p.kind],p.kind)
+      if(!(wide>1.4)||p.loose||p.spot)continue
+      for(const side of [-1,1]){
+        if(spare<=0)break
+        v.copy(root)
+        v[p.size.x>=p.size.z?'x':'z']+=side*wide*.58
+        v.y-=min(.24,p.size.y*.45)
+        fx.fire(v,size*(.49+.19*sin(p.id+side*2)),tint[p.kind],p.kind)
+        spare--
+      }
     }
     for(let i=sparks.length-1;i>=0;i--){
       const a=sparks[i]
@@ -462,8 +563,13 @@ export async function playJobs(){
     }
     lights.forEach((l,i)=>{
       const p=live[i]
-      l.intensity=p?17+sin(s.time*17+i)*5:0
-      if(p){l.position.copy(p.center);l.position.y+=.66}
+      const intensity=p?31+sin(s.time*17+i)*6+cos(s.time*31+p.id)*4:0
+      l.intensity+=(intensity-l.intensity)*(1-Math.exp(-dt*15))
+      if(p){
+        l.position.copy(!p.loose&&p.spot||p.center)
+        l.position.y+=.5
+        l.position.lerp(camera.position,min(.14,.48/Math.sqrt(p.distance+.01)))
+      }
     })
     flash.intensity*=Math.exp(-dt*9)
     if(motion()&&shake>.001){
@@ -489,11 +595,12 @@ export async function playJobs(){
       else walk.update(0)
       if(!dialog||display.checking)try{
         if(display.failed)throw display.failed
-        display.render(scene,camera)
+        display.render(scene,camera,settings.quality===2)
         $('loading').hidden=true
       }catch(error){
         stop()
         await display.recover(error)
+        await reflections()
         s.backend=display.backend
         sun.shadow.needsUpdate=true
       }

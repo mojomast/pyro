@@ -1,7 +1,7 @@
 import * as T from 'three/webgpu'
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js'
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
-import {canvas,mapOf,seeded,weather} from './surfaces.js'
+import {canvas,mapOf,seeded,weather,noise} from './surfaces.js'
 
 const {PI,sin,cos}=Math, sides=[-1,1]
 const black=0x151a22, steel=0x636f7a, red=0xff2617, yellow=0xffc525
@@ -265,6 +265,26 @@ function extraction(map){
   return mesh
 }
 
+// Two instanced layers: soot stays at the detonation site, soft shadows
+// track the projected footprint of cargo even as it tumbles.
+function footprints(scene,soot,capacity){
+  const ctx=canvas(128,128),img=ctx.createImageData(128,128)
+  for(let i=0;i<128*128;i++){
+    const x=i%128-64,y=(i>>7)-64,r=Math.hypot(x,y)/64
+    const grain=noise(x*.09,y*.09)*.6+noise(x*.38,y*.38)*.4
+    const edge=soot?r+.43*(grain-.5):(Math.abs(x/64)**4+Math.abs(y/64)**4)**.25
+    const a=T.MathUtils.smoothstep(1-edge,0,soot ? .84 : .53)
+    img.data.set([255,255,255,255*a*(soot ? .96-.43*grain : .76)],4*i)
+  }
+  ctx.putImageData(img,0,0)
+  const mesh=new T.InstancedMesh(new T.PlaneGeometry().rotateX(-PI/2),
+    new T.MeshBasicMaterial({map:mapOf(ctx),color:soot?0x140e0a:0x060916,transparent:true,depthWrite:false}),capacity)
+  mesh.name=soot?'Blast residue':'Cargo occlusion'
+  mesh.count=0;mesh.frustumCulled=false
+  scene.add(mesh)
+  return mesh
+}
+
 export function jobProps(scene){
   const map=finish(),geometry={cell:tank(),fuel:crate(),sand:sandbags(),safe:safe(false),open:safe(true)}
   const material=(roughness,metalness)=>new T.MeshStandardMaterial({map,vertexColors:true,roughness,metalness})
@@ -272,11 +292,22 @@ export function jobProps(scene){
   const hardware=material(.36,.34),fabric=material(.97,0)
   const pickables=[],pool=[],posts=[],yaw=new T.Quaternion(),up=new T.Vector3(0,1,0)
   const temp=new T.Object3D(),tint=new T.Color()
+  const shadows=footprints(scene,false,128),marks=footprints(scene,true,24)
+  function scorch(position,radius){
+    if(marks.count>=marks.instanceMatrix.count||position.y>radius)return
+    temp.position.set(position.x,-.008,position.z)
+    temp.rotation.set(0,marks.count*2.4,0)
+    temp.scale.set(radius*1.5,1,radius*1.35)
+    temp.updateMatrix()
+    marks.setMatrixAt(marks.count++,temp.matrix)
+    marks.instanceMatrix.needsUpdate=true
+  }
   let markers
   scene.add(floor)
 
   function reset(job){
     const {site}=job
+    marks.count=0
     yaw.setFromAxisAngle(up,site.yaw||0)
     floor.position.set(site.x,-.005,site.z)
     floor.quaternion.copy(yaw)
@@ -310,12 +341,29 @@ export function jobProps(scene){
   }
 
   function place(mesh,p){
-    mesh.position.copy(p.body?.position||p)
+    mesh.position.copy(p.loose?p.body.interpolatedPosition:p)
     // Cannon exposes public components; Three's multiply expects a Three quaternion.
-    if(p.body)mesh.quaternion.copy(p.body.quaternion).multiply(yaw)
+    if(p.loose)mesh.quaternion.copy(p.body.interpolatedQuaternion).multiply(yaw)
     else mesh.quaternion.copy(yaw)
   }
   function update(job){
+    shadows.count=0
+    for(const p of job.parts){
+      if(p.dead||(!p.extra&&!p.loose&&p.minY>.18)||shadows.count>=128)continue
+      const bounds=p.loose?p.body.aabb:p
+      const height=p.loose?bounds.lowerBound.y:p.minY
+      if(height>.95)continue
+      const w=p.loose?bounds.upperBound.x-bounds.lowerBound.x:p.maxX-p.minX
+      const d=p.loose?bounds.upperBound.z-bounds.lowerBound.z:p.maxZ-p.minZ
+      const pos=p.loose?p.body.interpolatedPosition:p
+      temp.position.set(pos.x,-.007,pos.z)
+      temp.rotation.set(0,0,0)
+      const spread=.63*(1-Math.max(0,height))
+      temp.scale.set(w+spread,1,d+spread)
+      temp.updateMatrix()
+      shadows.setMatrixAt(shadows.count++,temp.matrix)
+    }
+    shadows.instanceMatrix.needsUpdate=true
     for(const mesh of pickables){
       const p=mesh.userData.part
       mesh.visible=!p.dead
@@ -343,5 +391,5 @@ export function jobProps(scene){
     }
     if(markers.count)markers.instanceMatrix.needsUpdate=markers.instanceColor.needsUpdate=true
   }
-  return {reset,update,pickables}
+  return {reset,update,pickables,scorch}
 }

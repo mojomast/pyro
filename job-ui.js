@@ -9,7 +9,7 @@ import {
 
 const tools=[
   ['Torch',0,'Light the fire to start the clock.'],
-  ['Hammer',1,'Hold to charge. Release to strike.'],
+  ['Hammer',1,'Charge to launch. Hit the edge to add spin.'],
   ['Cutter',2,'Aim at a brace to mark it for cutting.'],
   ['Water',5,'Spray hot metal to make steam.']
 ]
@@ -77,6 +77,8 @@ export function jobUI(command){
         ${action('kick',Footprints,'Kick','Q')}
       </div>
       <div class="job-toast" role="status"></div>
+      <div class="job-finish" role="status"><strong data-field="outcome"></strong>
+        <span data-field="take"></span></div>
     </div>
     <dialog class="job-panel" aria-labelledby="job-title">
       <div class="job-stamp"><span data-field="location"></span><b data-field="stage"></b></div>
@@ -202,6 +204,13 @@ export function jobUI(command){
   }
   function update(s){
     const warning=s.phase==='warning',live=warning||s.phase==='live'
+    const done=s.phase==='escaped'||s.phase==='caught'
+    hud.classList.toggle('job-done',done)
+    if(done){
+      hud.classList.toggle('job-loss',s.phase==='caught')
+      text('outcome',s.phase==='escaped'?'Escaped':'Caught')
+      text('take',`${points.format(s.bank)} banked`)
+    }
     if(dialog.open&&!pause.hidden)preferences(s)
     text('site',s.site)
     text('job',`Job ${s.job}/${s.total}`)

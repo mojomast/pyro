@@ -14,7 +14,7 @@ const tools = [
 const jobIntervals = {
   hit: .045, charge: .12, kick: .09, cut: .075, steam: .16, splash: .09,
   vent: .18, blast: .075, chain: .05, loot: .07, groan: .42, warning: .48,
-  collapse: .28, escape: .6, caught: .6, cash: .14,
+  collapse: .28, escape: .6, caught: .6, cash: .14, impact: .065,
 };
 
 // Schedule the breaker at audio resolution so a slow frame can't drop blows.
@@ -435,7 +435,7 @@ export class Sound {
   }
 
   // Central Market impacts arrive on contact, independently of the tool loops.
-  job({ type, kind, chain = 1, power = .8 } = {}) {
+  job({ type, kind, chain = 1, power = .8, pan, gain = 1 } = {}) {
     if (!this.ctx || this.muted || this.ctx.state === 'closed' || !Object.hasOwn(jobIntervals, type)) return;
     const now = this.ctx.currentTime;
     if (now - (this.lastJob.get(type) ?? -1) < jobIntervals[type]) return;
@@ -446,8 +446,17 @@ export class Sound {
 
     const force = clamp(power || 0);
     const p = random(.94, 1.06);
-    this._shot(priority ? 0 : random(-.22, .22), (grit, ping) => {
+    this._shot(priority ? 0 : pan ?? random(-.22, .22), (grit, ping) => {
       switch (type) {
+        case 'impact': {
+          const hard = kind === 'metal' || kind === 'glass';
+          const pitch = (kind === 'glass' ? 2750 : hard ? 636 : 242) * p;
+          ping(0, 148, 87 - force * 51, .13 + force * .3, force * .24);
+          grit(0, hard ? 1850 : 530, .16, .44);
+          ping(.003, pitch, pitch * (hard ? .97 : .56), hard ? .48 : .15, .095);
+          grit(.048, 670 * p, .13, .2 * force);
+          break;
+        }
         case 'hit':
           ping(0, 174 * p, 78 - 32 * force, .32, .3);
           grit(0, 320, .34, .78);
@@ -585,7 +594,7 @@ export class Sound {
           for (let i = 0; i < 4; i++) grit(.17 + i * random(.026, .053), random(1650, 3360), .09, .18);
           break;
       }
-    }, .46 + .54 * force);
+    }, gain * (.46 + .54 * force));
   }
 
   _trigger(tool) {

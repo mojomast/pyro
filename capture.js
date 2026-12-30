@@ -29,8 +29,11 @@ try{
       cb(clock)
     })
   })
-  page.on('pageerror',e=>console.error(e.stack))
-  page.on('console',m=>{if(m.type()==='error')console.error(m.text().slice(0,350))})
+  const errors=[]
+  page.on('pageerror',e=>errors.push(e.stack))
+  page.on('console',m=>{
+    if(m.type()==='error'||/Switching the arena|reflections unavailable/.test(m.text()))errors.push(m.text().slice(0,350))
+  })
   await page.goto(server.resolvedUrls.local[0]+'?seed=B')
   await page.waitForSelector('#loading',{state:'hidden',timeout:15000})
   const snap=name=>page.screenshot({path:`market-${bench?'bench-':phone?'phone-':''}${name}.png`})
@@ -53,6 +56,15 @@ try{
     }
   }
   await snap('start')
+  if(bench){
+    await page.keyboard.press('Escape')
+    await page.waitForSelector('.job-pause:visible')
+    const api=await page.locator('[data-field=details]').innerText()
+    const quality=await page.locator('[data-field=quality]').innerText()
+    console.log(api,quality)
+    if(!/WebGPU/i.test(api)||!/High/i.test(quality))throw Error('Expected WebGPU on High')
+    await page.keyboard.press('Escape')
+  }
   if(phone)await press(195,422)
   else await page.keyboard.down('Space')
   await page.waitForFunction(()=>document.querySelector('[data-field=score]').textContent!=='0',null,{timeout:8000})
@@ -124,6 +136,7 @@ try{
   await page.keyboard.up('w')
   await page.keyboard.press('2')
   await snap('inside')
+  if(errors.length)throw Error(errors.join('\n'))
 }finally{
   await browser.close()
   await server.close()
