@@ -1,0 +1,21 @@
+.walk-stick{display:none}
+@media(any-pointer:coarse){
+  .walk-stick:not([hidden]){
+    position:fixed;bottom:calc(22dvh + 100px);left:5vw;
+    display:grid;place-items:end center;padding-bottom:7px;
+    width:clamp(74px,21vmin,108px);aspect-ratio:1;border-radius:50%;
+    background:#090e1580;border:1px solid #ffffff61;touch-action:none;
+    color:#fff;font:600 12px var(--title);letter-spacing:1px;text-transform:uppercase;
+    user-select:none;-webkit-touch-callout:none
+  }
+  .walk-stick+.walk-stick:not([hidden]){left:auto;right:5vw}
+  .walk-stick i{
+    position:absolute;inset:32%;border-radius:50%;pointer-events:none;
+    background:#ffffff40;border:1px solid #ffffff95
+  }
+  .walk-stick:active i{background:#ff762982;border-color:var(--orange)}
+  @media(orientation:landscape){
+    .walk-stick:not([hidden]){bottom:max(104px,25dvh)}
+    .walk-stick+.walk-stick:not([hidden]){right:max(100px,9vw)}
+  }
+}

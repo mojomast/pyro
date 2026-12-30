@@ -1,0 +1,183 @@
+import * as T from 'three/webgpu'
+import {attribute,materialColor,uv,smoothstep,vec3,uniform} from 'three/tsl'
+import {identify} from './workshop.js'
+import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js'
+import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js'
+import {canvas,mapOf,seeded,weather} from './surfaces.js'
+import timber from './timber.webp'
+import patina from './patina.webp'
+
+const models=import.meta.glob('./models/building-*.glb',{query:'?url',import:'default',eager:true})
+const loader=new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
+const image=new T.ImageLoader()
+const hex=n=>'#'+n.toString(16).padStart(6,'0')
+
+function atlas(wood,steel,assets){
+  const c=canvas(2048,2048),r=seeded(44)
+  c.fillStyle='#fff';c.fillRect(0,0,2048,2048)
+  c.globalAlpha=.45
+  c.drawImage(wood,512,0,512,512)
+  c.drawImage(steel,1024,0,512,512)
+  c.globalAlpha=1
+  c.fillStyle='#6b6560';c.fillRect(1536,0,512,512)
+  for(let y=0;y<512;y+=24)for(let x=-(y%48);x<512;x+=65){
+    c.fillStyle=`hsl(29 12% ${72+r()*25}%)`
+    const left=Math.max(1536,1536+x)
+    c.fillRect(left,y,Math.min(2048,1536+x+63)-left,22)
+    c.fillStyle='#fff4';c.fillRect(left,y,Math.min(2048,1536+x+63)-left,2)
+  }
+  for(let i=0;i<100;i++){
+    c.fillStyle='#262a3333'
+    c.fillRect(r()*510,512,r()*10,r()**3*470)
+  }
+  for(let x=1024;x<1536;x+=26){
+    c.fillStyle='#aaa';c.fillRect(x,512,7,512)
+    c.fillStyle='#777';c.fillRect(x,512,3,512)
+  }
+  const paint=canvas(2048,1024)
+  paint.drawImage(c.canvas,0,0)
+  weather(paint,.52)
+  c.drawImage(paint.canvas,0,0)
+  for(const asset of assets)for(const mesh of asset.scene.children){
+    for(const [i,text,bg,fg] of JSON.parse(mesh.userData.labels||'[]')){
+      const x=i%4*512,y=1024+Math.floor(i/4)*32
+      c.fillStyle=hex(bg);c.fillRect(x,y,512,32)
+      c.strokeStyle=hex(fg);c.lineWidth=1;c.strokeRect(x+11,y+3,490,26)
+      c.fillStyle=hex(fg);c.font='bold 22px Arial'
+      c.save();c.translate(x+256,y+23)
+      c.scale(Math.min(6,452/Math.max(1,c.measureText(text).width)),1)
+      c.textAlign='center';c.fillText(text==='FLUX'?'EMPTY':text,0,0);c.restore()
+    }
+  }
+  const map=mapOf(c)
+  map.flipY=false
+  return map
+}
+
+function coating(map,glass,viewer){
+  const mat=new T.MeshStandardNodeMaterial({map,vertexColors:true,roughness:glass?.17:.72,
+    metalness:glass?.36:.09,transparent:glass,opacity:glass?.41:1,depthWrite:!glass})
+  const heat=attribute('damage','vec2')
+  const carbon=smoothstep(.05,.92,heat.y.add(heat.x.mul(.13)))
+  const glow=uv().x.greaterThan(.75).and(uv().y.greaterThan(.25)).and(uv().y.lessThan(.5))
+  mat.colorNode=materialColor.rgb.mul(carbon.mul(.93).oneMinus())
+  mat.emissiveNode=glow.select(attribute('color','vec3').mul(1.6),vec3(0)).mul(carbon.oneMinus())
+    .add(vec3(1.7,.23,.016).mul(heat.x).mul(heat.y.add(.16).add(viewer.mul(1.6))))
+  return mat
+}
+
+// Two draw calls per building. Keep the individual source meshes for ray
+// picking so Three can reject whole assemblies before testing triangles.
+function batch(group,material,scene){
+  if(!group.length)return
+  let count=0,indices=0
+  for(const p of group){
+    count+=p.source.attributes.position.count
+    indices+=p.source.index.count
+  }
+  const g=new T.BufferGeometry()
+  const pos=new T.BufferAttribute(new Float32Array(count*3),3).setUsage(T.DynamicDrawUsage)
+  const normal=new T.BufferAttribute(new Float32Array(count*3),3)
+  const color=new T.BufferAttribute(new Float32Array(count*3),3)
+  const damage=new T.BufferAttribute(new Float32Array(count*2),2).setUsage(T.DynamicDrawUsage)
+  const tex=new T.BufferAttribute(new Float32Array(count*2),2)
+  const index=new Uint32Array(indices)
+  let start=0,cursor=0
+  for(const p of group){
+    const {position:v,normal:n,uv:t,color:c}=p.source.attributes
+    const dir=p.dir
+    for(let i=0;i<v.count;i++){
+      const j=start+i
+      pos.setXYZ(j,p.x+v.getX(i)*dir,p.y+v.getY(i),p.z+v.getZ(i)*dir)
+      normal.setXYZ(j,n.getX(i)*dir,n.getY(i),n.getZ(i)*dir)
+      color.setXYZ(j,c.getX(i),c.getY(i),c.getZ(i))
+      tex.setXY(j,t.getX(i),t.getY(i))
+    }
+    for(const i of p.source.index.array)index[cursor++]=start+i
+    Object.assign(p,{pos,damage,start,end:start+v.count})
+    start+=v.count
+  }
+  g.setIndex(new T.BufferAttribute(index,1))
+  for(const [key,a] of Object.entries({position:pos,normal,color,damage,uv:tex}))g.setAttribute(key,a)
+  g.computeBoundingSphere()
+  const mesh=new T.Mesh(g,material)
+  mesh.castShadow=!material.transparent
+  mesh.receiveShadow=true
+  scene.add(mesh)
+}
+
+export async function buildBlocks(scene,sites){
+  const styles=[...new Set(sites.map(s=>s.style))]
+  const [wood,steel,...assets]=await Promise.all([image.loadAsync(timber),image.loadAsync(patina),
+    ...styles.map(style=>loader.loadAsync(models[`./models/building-${style}.glb`]))])
+  const map=atlas(wood,steel,assets)
+  const viewer=uniform(0),opaque=coating(map,false,viewer),glass=coating(map,true,viewer)
+  const parts=[],pickables=[]
+  for(const [site,s] of sites.entries()){
+    const dir=s.yaw?-1:1
+    const source=assets[styles.indexOf(s.style)].scene.children
+    const group=[]
+    for(const mesh of source.toSorted((a,b)=>a.userData.serial-b.userData.serial)){
+      const {name,kind,role,zone}=mesh.userData
+      const x=s.x+mesh.position.x*dir,y=mesh.position.y,z=s.z+mesh.position.z*dir
+      mesh.geometry.computeBoundingBox()
+      const size=mesh.geometry.boundingBox.getSize(new T.Vector3()).multiplyScalar(.5)
+      const p={site,index:parts.length,name:role==='cell'?'Empty tank':name.replace(/\.\d+$/,''),kind:identify(kind,name,s.style),role,zone,dir,x,y,z,
+        minX:x-size.x,maxX:x+size.x,minY:y-size.y,maxY:y+size.y,minZ:z-size.z,maxZ:z+size.z,
+        size,source:mesh.geometry,center:new T.Vector3(x,y,z)}
+      const proxy=new T.Mesh(mesh.geometry,opaque)
+      proxy.position.copy(p.center)
+      proxy.rotation.y=s.yaw
+      proxy.updateMatrixWorld()
+      proxy.userData.part=p
+      pickables.push(proxy)
+      parts.push(p);group.push(p)
+    }
+    batch(group.filter(p=>p.kind!=='glass'),opaque,scene)
+    batch(group.filter(p=>p.kind==='glass'),glass,scene)
+  }
+  const rubble=new T.InstancedMesh(new T.BoxGeometry(),new T.MeshStandardMaterial({roughness:.96}),parts.length*6)
+  rubble.count=0;rubble.receiveShadow=true;rubble.frustumCulled=false
+  scene.add(rubble)
+  const piece=new T.Object3D(),v=new T.Vector3(),color=new T.Color()
+  function settle(p){
+    const rand=seeded(332+p.index*23054)
+    for(let i=0;i<6;i++){
+      const span=Math.min(1.8,p.size.length()*.44+.18)
+      piece.position.set(p.x+(rand()-.5)*(p.size.x*2+1.3),.045+rand()*.09,p.z+(rand()-.5)*(p.size.z*2+1.3))
+      piece.rotation.set(rand()*.35,rand()*6.28,rand()*.34)
+      piece.scale.set(span*(.32+rand()),.05+rand()*.14,.1+rand()*.43)
+      piece.updateMatrix()
+      const id=rubble.count++
+      rubble.setMatrixAt(id,piece.matrix)
+      color.set(p.kind==='stone'?0x847367:p.kind==='wood'?0x714323:p.kind==='glass'?0x769e9f:0x514d49)
+      rubble.setColorAt(id,color.multiplyScalar(.32+rand()*.78))
+    }
+    rubble.instanceMatrix.needsUpdate=rubble.instanceColor.needsUpdate=true
+  }
+  function update(p,fall){
+    const {pos,damage,start,end}=p
+    if(p.lastHeat!==p.heat||p.lastBurn!==p.consumed){
+      for(let j=start;j<end;j++)damage.setXY(j,p.heat,p.consumed)
+      damage.needsUpdate=true;p.lastHeat=p.heat;p.lastBurn=p.consumed
+    }
+    if(fall===undefined)return
+    const t=Math.min(1,fall)
+    const sign=p.index%2?1:-1
+    const q=t*t
+    piece.position.set(p.x+sign*q*.56,Math.max(.12,p.y*(1-q)),p.z+Math.sin(p.index)*q*.88)
+    piece.rotation.set(.53*sign*q,.26*q,1.23*sign*q)
+    piece.scale.setScalar(Math.min(1,(1-t)*4))
+    piece.updateMatrix()
+    const local=p.source.attributes.position
+    for(let j=start;j<end;j++){
+      v.fromBufferAttribute(local,j-start)
+      v.x*=p.dir;v.z*=p.dir
+      v.applyMatrix4(piece.matrix)
+      pos.setXYZ(j,v.x,v.y,v.z)
+    }
+    pos.needsUpdate=true
+    if(t===1)settle(p)
+  }
+  return {parts,pickables,update,viewer}
+}

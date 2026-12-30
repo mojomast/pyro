@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#0b0f13">
+  <title>PYRO — The Foundry</title>
+  <style>html,body{margin:0;background:#090c0e;color:white}#arena{position:fixed;inset:0;touch-action:none}#scene{display:block;width:100%;height:100%}</style>
+</head>
+<body>
+  <div id="arena"><canvas id="scene" aria-label="Burn arena"></canvas></div>
+  <div id="shade"></div>
+  <canvas id="stream"></canvas>
+  <canvas id="held" width="900" height="1250"></canvas>
+  <div id="hud">
+    <header>
+      <div class="brand">
+        <svg viewBox="0 0 50 61" fill="currentColor"><path d="M6 22c0 8 3 11 5 12C10 19 26 13 24 0c9 5 15 15 12 26 4-2 6-6 6-10 13 22 5 40-14 45 10-10 4-22-3-30 0 9-14 17-6 30C2 56-5 40 6 22Z"/></svg>
+        <strong>PYRO</strong>
+      </div>
+      <div class="rank">
+        <div><b id="lvl"></b><span id="xp"></span></div>
+        <div class="track"><i id="xp-bar"></i></div>
+      </div>
+      <div class="resources">
+        <div class="resource" title="Embers — spend in the arsenal"><i class="ember"></i><b id="embers"></b></div>
+        <div class="resource" title="Shards — spend on skills"><i class="shard"></i><b id="shards"></b></div>
+      </div>
+      <div class="actions">
+        <button id="audio"></button>
+        <button data-open="settings" aria-label="Settings" title="Settings (Esc)" data-icon="Settings"></button>
+      </div>
+    </header>
+    <section class="mission">
+      <div class="eyebrow"><i data-icon="Crosshair"></i><span id="number"></span></div>
+      <h1 id="mission"></h1>
+      <div id="objective"></div>
+      <div class="meter"><div class="track"><i id="burn-bar"></i></div><b id="percent">0%</b></div>
+      <div id="challenge" hidden>
+        <div><i data-icon="Trophy"></i><b id="bonus-title"></b><span id="bonus-progress"></span></div>
+        <span id="bonus-description"></span>
+      </div>
+      <div class="views">
+        <button id="walk" title="First person (V or W)" aria-pressed="false"><i data-icon="Footprints"></i><span>Walk</span><kbd>V</kbd></button>
+        <button id="inspect" title="Inspect interior (C)" aria-pressed="false"><i data-icon="ScanLine"></i><span>Cutaway</span><kbd>C</kbd></button>
+      </div>
+      <div class="modes">
+        <button id="district" title="Explore the district (M)"><i data-icon="Map"></i><span>Open world</span><kbd>M</kbd></button>
+        <button id="sandbox" title="Build a fire experiment"><i data-icon="Flame"></i>Sandbox</button>
+      </div>
+    </section>
+    <button id="radar" hidden aria-label="District map"><canvas width="360" height="280"></canvas></button>
+    <div id="waypoint" hidden></div>
+    <nav>
+      <button data-open="skills"><i data-icon="Waypoints"></i>Skills</button>
+      <button data-open="arsenal"><i data-icon="Hammer"></i>Arsenal</button>
+      <button data-open="contracts"><i data-icon="Layers"></i>Contracts</button>
+    </nav>
+    <div id="reticle"><div id="contact" hidden></div></div>
+    <section class="fuel">
+      <button id="power" hidden></button>
+      <div class="caption"><i data-icon="Activity"></i>Stamina <b id="fuel"></b><span id="capacity"></span></div>
+      <div class="track"><i id="fuel-bar"></i></div>
+    </section>
+    <div class="dock">
+      <div class="hints">
+        <div><i class="mouse left"></i><span id="fire-hint">Hold to work</span></div>
+        <div><i class="mouse right"></i><span class="pc" id="move-hint">Drag to rotate</span><span class="touch" id="touch-hint">Swipe to rotate</span></div>
+      </div>
+      <div id="slots"></div>
+    </div>
+  </div>
+  <div id="overlay" hidden><section id="panel" role="dialog" aria-modal="true" aria-labelledby="title"></section></div>
+  <div id="toast" role="status"></div>
+  <div id="loading"><strong>PYRO</strong><span>Heating up the foundry…</span></div>
+  <script type="module" src="/main.js"></script>
+</body>
+</html>

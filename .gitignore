@@ -1,0 +1,11 @@
+node_modules/
+dist/
+.browsers/
+.blender/
+__pycache__/
+*.png
+!/sandbox-fire.png
+models/raw-*.glb
+.env
+.env.local
+.env.*.local

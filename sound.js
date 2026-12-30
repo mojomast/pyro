@@ -1,0 +1,387 @@
+const random = (lo, hi) => lo + Math.random() * (hi - lo);
+const clamp = x => Math.max(0, Math.min(1, x));
+
+// High and low noise bands (frequency, level) and motor (frequency, level).
+const tools = [
+  [2220, .092,  450, .075,   0, 0],     // small burner
+  [   0,    0,    0,    0,   0, 0],     // individual hammer strokes
+  [3380, .173,  710, .184,   0, 0],     // oxygen jet
+  [1350, .063,  285, .167, 178, .046],  // breaker motor under load
+  [2630, .158,  420, .234, 126, .109],  // two-stroke engine and blade rasp
+];
+
+// Schedule the breaker at audio resolution so a slow frame can't drop blows.
+function percussion(ctx) {
+  const buffer = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
+  const data = buffer.getChannelData(0);
+  for (let beat = 0; beat < 22; beat++) {
+    const start = Math.round(beat * ctx.sampleRate / 22);
+    const force = random(.74, 1), pitch = random(134, 153);
+    for (let i = 0; i < ctx.sampleRate * .044; i++) {
+      const t = i / ctx.sampleRate;
+      const thud = Math.sin(2 * Math.PI * t * pitch) * Math.exp(-95 * t);
+      const steel = Math.sin(2 * Math.PI * t * 1120) * Math.exp(-144 * t);
+      const grit = random(-1, 1) * Math.exp(-226 * t);
+      data[start + i] = force * (.64 * thud + .23 * steel + grit);
+    }
+  }
+  return buffer;
+}
+
+function noiseBuffer(ctx, seconds, channels = 1) {
+  const buffer = ctx.createBuffer(channels, Math.ceil(ctx.sampleRate * seconds), ctx.sampleRate);
+  for (let c = 0; c < channels; c++) {
+    const data = buffer.getChannelData(c);
+    for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+  }
+  return buffer;
+}
+
+function filter(ctx, type, hz, q) {
+  const node = ctx.createBiquadFilter();
+  node.type = type;
+  node.frequency.value = hz;
+  node.Q.value = q;
+  return node;
+}
+
+function panNode(ctx, pan) {
+  if (!ctx.createStereoPanner) return ctx.createGain();
+  const node = ctx.createStereoPanner();
+  node.pan.value = pan;
+  return node;
+}
+
+export class Sound {
+  constructor() {
+    this.muted = false;
+    this.voices = new Set();
+    this.lastBurst = new Map();
+    this.tokens = 4;
+    this.lastRefill = 0;
+    this.elapsed = 0;
+    this.active = -1;
+    this.nextClank = random(5, 12);
+  }
+
+  unlock() {
+    const Audio = globalThis.AudioContext || globalThis.webkitAudioContext;
+    if (!Audio) return;
+    if (!this.ctx) {
+      try {
+        this.ctx = new Audio();
+        this._setup();
+      } catch {
+        this.ctx?.close().catch(() => {});
+        this.ctx = null;
+        return;
+      }
+    }
+    if (this.ctx.state !== 'running') this.ctx.resume().catch(() => {});
+  }
+
+  _setup() {
+    const c = this.ctx;
+    this.mix = c.createGain();
+    this.master = c.createGain();
+    this.master.gain.value = this.muted ? 0 : .66;
+    const limiter = c.createDynamicsCompressor();
+    limiter.threshold.value = -17;
+    limiter.knee.value = 10;
+    limiter.ratio.value = 5;
+    limiter.attack.value = .003;
+    limiter.release.value = .18;
+    this.mix.connect(filter(c, 'highpass', 36, -3))
+      .connect(filter(c, 'lowpass', 4800, -3))
+      .connect(limiter).connect(this.master).connect(c.destination);
+
+    // One shared room: sparse early reflections melting into a dark stereo tail.
+    const room = c.createConvolver();
+    const impulse = noiseBuffer(c, .86, 2);
+    for (let ch = 0; ch < 2; ch++) {
+      const data = impulse.getChannelData(ch);
+      for (let i = 0; i < data.length; i++) {
+        const t = i / c.sampleRate;
+        data[i] *= t < .021 ? 0 : Math.min(1, (t - .021) * 25) * Math.exp(-7 * t);
+      }
+      data[Math.round(c.sampleRate * (.028 + ch * .013))] = 5;
+    }
+    room.buffer = impulse;
+    const wet = c.createGain();
+    wet.gain.value = .27;
+    this.mix.connect(filter(c, 'lowpass', 2100, -3)).connect(room).connect(wet).connect(limiter);
+
+    this.noise = noiseBuffer(c, 3);
+    // Reuse independent offsets of a single noise buffer for all sustained layers.
+    const layer = (hz, q, pan, speed) => {
+      const src = c.createBufferSource();
+      src.buffer = this.noise;
+      src.loop = true;
+      src.playbackRate.value = speed;
+      const band = filter(c, 'bandpass', hz, q);
+      const gain = c.createGain();
+      gain.gain.value = 0;
+      src.connect(band).connect(gain).connect(panNode(c, pan)).connect(this.mix);
+      src.start(0, random(0, 3));
+      return { level: gain.gain, hz: band.frequency };
+    };
+    this.draft = layer(330, .85, -.55, .73);
+    this.fan = layer(84, 2.6, .43, .53);
+    this.roar = layer(135, .67, -.15, .46);
+    this.embers = layer(1240, .62, .21, .86);
+    this.treble = layer(1000, .76, .08, .95);
+    this.body = layer(200, .7, -.08, .41);
+    const piston = c.createBufferSource();
+    piston.buffer = percussion(c);
+    piston.loop = true;
+    this.impacts = c.createGain();
+    this.impacts.gain.value = 0;
+    piston.connect(this.impacts).connect(this.mix);
+    piston.start();
+    this.motor = c.createOscillator();
+    this.motor.type = 'sawtooth';
+    this.motor.frequency.value = 48;
+    this.motorLevel = c.createGain();
+    this.motorLevel.gain.value = 0;
+    this.motor.connect(filter(c, 'lowpass', 890, .4)).connect(this.motorLevel).connect(this.mix);
+    this.motor.start();
+    this.teeth = layer(1450, 11, .13, 1);
+  }
+
+  mute(bool) {
+    const muted = Boolean(bool);
+    if (muted === this.muted) return;
+    this.muted = muted;
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    const gain = this.master.gain;
+    const current = gain.value;
+    gain.cancelScheduledValues(t);
+    gain.setValueAtTime(current, t);
+    gain.linearRampToValueAtTime(muted ? 0 : .66, t + .025);
+    if (muted) {
+      for (const sources of this.voices) {
+        for (const src of sources) src.stop(t + .026);
+      }
+    }
+  }
+
+  // A voice groups several short, independently enveloped grains at one position.
+  _shot(pan, compose) {
+    const c = this.ctx;
+    if (!c || this.muted || c.state === 'closed' || this.voices.size >= 24) return;
+    const out = panNode(c, pan);
+    out.connect(this.mix);
+    const sources = new Set();
+    this.voices.add(sources);
+    const start = c.currentTime;
+    const play = (src, tail, at, length, peak, attack) => {
+      const env = c.createGain();
+      env.gain.setValueAtTime(0, at);
+      env.gain.linearRampToValueAtTime(peak, at + attack);
+      env.gain.exponentialRampToValueAtTime(.00001, at + length);
+      tail.connect(env).connect(out);
+      sources.add(src);
+      src.onended = () => {
+        src.disconnect();
+        tail.disconnect();
+        env.disconnect();
+        sources.delete(src);
+        if (!sources.size) {
+          out.disconnect();
+          this.voices.delete(sources);
+        }
+      };
+      src.start(at, ...(src.buffer ? [random(0, 1.5)] : []));
+      src.stop(at + length);
+    };
+    const grit = (delay, hz, length, peak, q = .8) => {
+      const src = c.createBufferSource();
+      src.buffer = this.noise;
+      const band = filter(c, 'bandpass', hz, q);
+      src.connect(band);
+      play(src, band, start + delay, length, peak, Math.min(.012, length * .05));
+    };
+    const ping = (delay, hz, endHz, length, peak, type = 'sine') => {
+      const src = c.createOscillator();
+      src.type = type;
+      const at = start + delay;
+      src.frequency.setValueAtTime(hz, at);
+      src.frequency.exponentialRampToValueAtTime(endHz, at + length * .52);
+      play(src, src, at, length, peak, .003);
+    };
+    compose(grit, ping);
+  }
+
+  _trigger(tool) {
+    this._shot(.12, (grit, ping) => {
+      if (tool === 0 || tool === 2) {
+        // Igniter click, gas catching, then the steady hiss.
+        grit(0, 3100, .055, .44);
+        ping(.006, 1050, 810, .052, .052);
+        grit(.038, tool === 0 ? 530 : 840, .33, tool === 0 ? .35 : .57);
+        ping(.038, 152, 69, .135, .062);
+      } else {
+        grit(0, 780, .09, .39);
+        ping(0, 305, 85, .091, .075, 'triangle');
+        if (tool === 4) grit(.036, 265, .34, .47);
+      }
+    });
+  }
+
+  _swing() {
+    // Match the glove pivot animation: contact 240 ms into a 680 ms stroke.
+    const p = random(.89, 1.09);
+    this._shot(.09, (grit, ping) => {
+      grit(.14, 410, .21, .24);
+      grit(.19, 790, .12, .28);
+      grit(.24, 1650 * p, .105, .81);
+      grit(.241, 274 * p, .42, .84);
+      ping(.24, 147 * p, 52, .34, .31);
+      ping(.243, 513 * p, 488 * p, .29, .079);
+      ping(.244, 1184 * p, 1169 * p, .38, .032);
+      grit(.285, 735, .22, .32);
+    });
+  }
+
+  update(dt, intensity, using, tool) {
+    const c = this.ctx;
+    if (!c || c.state !== 'running') return;
+    dt = clamp(dt || 0);
+    const f = Math.sqrt(clamp(intensity || 0));
+    const active = using && tools[tool] ? tool : -1;
+    const now = c.currentTime;
+    const t = this.elapsed += dt;
+    const wave = Math.sin;
+    const flutter = 1 + .13 * wave(t * 11.7) + .09 * wave(t * 27.1) + .16 * wave(t * 3.3);
+    const ramp = (param, value, tau) => param.setTargetAtTime(value, now, tau);
+    ramp(this.fan.level, .18 + .03 * wave(.83 * t), .32);
+    ramp(this.draft.level, .038 + .012 * wave(.49 * t), .45);
+    ramp(this.roar.level, f * (.12 + .24 * f) * flutter, .11);
+    ramp(this.embers.level, f * .068 * flutter, .046);
+    if (active !== this.active) {
+      this.active = active;
+      if (active === 1) this.nextSwing = t;
+      else if (active >= 0) {
+        ramp(this.treble.hz, tools[active][0], .02);
+        ramp(this.body.hz, tools[active][2], .03);
+        this._trigger(active);
+      }
+    }
+    const profile = tools[active];
+    const saw = active === 4, load = 1 + .035 * wave(t * 9) + .018 * wave(t * 23);
+    const motor = profile?.[4] || 0;
+    ramp(this.treble.level, profile ? profile[1] * (.7 + .3 * flutter) : 0, .032);
+    ramp(this.body.level, profile ? profile[3] * (.5 + .5 * flutter) : 0, .04);
+    ramp(this.impacts.gain, active === 3 ? .38 : 0, .012);
+    ramp(this.motor.frequency, motor ? motor * load : 48, saw ? .103 : .058);
+    ramp(this.motorLevel.gain, profile?.[5] || 0, motor ? .041 : .065);
+    ramp(this.teeth.hz, saw ? 1620 * load : 495, .112);
+    ramp(this.teeth.level, saw ? .29 * flutter : 0, saw ? .103 : .047);
+    if (active === 1 && t >= this.nextSwing) {
+      this.nextSwing += .68;
+      this._swing();
+    }
+    if (this.muted) return;
+
+    if (Math.random() < dt * f * 10) {
+      const size = random(.24, 1) * (.5 + .5 * f);
+      this._shot(random(-.76, .76), (grit, ping) => {
+        grit(0, random(900, 2600), random(.032, .12), size * .41);
+        if (size > .55) ping(0, random(290, 610), 95, .083, size * .087);
+        if (Math.random() < .35) grit(random(.018, .091), 1530, .061, size * .25);
+      });
+    }
+    if (t > this.nextClank) {
+      this.nextClank = t + random(12, 26);
+      this._shot(random(-.8, .8), (grit, ping) => {
+        grit(0, 244, .63, .13);
+        ping(.01, 138, 135, 1.2, .023);
+        ping(.012, 361, 353, .74, .009);
+      });
+    }
+  }
+
+  burst(material) {
+    if (!this.ctx || this.muted) return;
+    const t = this.ctx.currentTime;
+    // Collapse simultaneous chunk breaks while allowing a short mixed-material volley.
+    this.tokens = Math.min(4, this.tokens + (t - this.lastRefill) * 15);
+    this.lastRefill = t;
+    if (this.tokens < 1 || t - (this.lastBurst.get(material) ?? -1) < .065) return;
+    this.tokens--;
+    this.lastBurst.set(material, t);
+    const p = random(.83, 1.15);
+    this._shot(random(-.64, .64), (grit, ping) => {
+      switch (material) {
+        case 'paper':
+        case 'fabric': {
+          const paper = material === 'paper';
+          for (let i = 0; i < 5; i++) {
+            grit(i * random(.017, .036), random(750, 1550) * (paper ? 1.4 : .65),
+              paper ? random(.05, .14) : .28, paper ? .26 : .19);
+          }
+          break;
+        }
+        case 'glass':
+        case 'crystal': {
+          const crystal = material === 'crystal';
+          grit(0, 1720, .16, .39);
+          for (let i = 0; i < 4; i++) {
+            const hz = p * (crystal ? 530 : 850) * (1 + i * random(.32, .56));
+            ping(i * random(.012, .043), hz, hz * .985, crystal ? .93 : .31, .054 / (1 + i));
+          }
+          break;
+        }
+        case 'metal':
+          grit(0, 620, .19, .54);
+          ping(0, 204 * p, 172 * p, .55, .104);
+          ping(.006, 481 * p, 469 * p, .85, .053);
+          ping(.018, 815 * p, 798 * p, .38, .028);
+          break;
+        case 'rubber':
+          ping(0, 255 * p, 61, .34, .12, 'triangle');
+          grit(.01, 420 * p, .51, .42);
+          break;
+        case 'stone':
+          ping(0, 119 * p, 44, .29, .15);
+          for (let i = 0; i < 4; i++) grit(i * random(.029, .063), random(190, 680), .2, .44);
+          break;
+        default: // wood
+          grit(0, 540 * p, .172, .62);
+          ping(0, 278 * p, 103, .145, .12, 'triangle');
+          grit(.018, 1440 * p, .09, .33);
+          grit(random(.035, .09), 870 * p, .12, .28);
+      }
+    });
+  }
+
+  cue(name) {
+    this._shot(0, (grit, ping) => {
+      switch (name) {
+        case 'start':
+          grit(0, 310, .66, .57);
+          ping(.01, 162, 54, .52, .15);
+          break;
+        case 'success':
+          grit(0, 1360, .46, .135);
+          ping(0, 492, 525, .65, .075);
+          ping(.008, 1284, 1296, .44, .021);
+          break;
+        case 'unlock':
+          grit(0, 840, .12, .36);
+          grit(.068, 490, .26, .41);
+          ping(.068, 338, 316, .54, .095);
+          ping(.072, 809, 804, .34, .039);
+          break;
+        case 'error':
+          ping(0, 181, 95, .29, .128, 'triangle');
+          grit(.005, 330, .19, .23);
+          break;
+        default: // click
+          grit(0, 1120, .066, .29);
+          ping(0, 410, 238, .073, .077);
+      }
+    });
+  }
+}

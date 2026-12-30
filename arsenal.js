@@ -1,0 +1,413 @@
+import {canvas,seeded} from './surfaces.js'
+
+const steel=['#4e4741','#978f80','#fff7d9','#d2d2cb','#757c84','#393a40','#272728','#716454']
+const iron=['#151619','#484b4d','#73716c','#434449','#2d3036','#18191c','#101013','#393632']
+const rubber=['#17181a','#393b3b','#27292b','#141619','#101011','#282421']
+const brass=['#6c3e1d','#c6863b','#ffe69b','#e5ae51','#995627','#542b15','#935931']
+const copper=['#542f22','#e28957','#ffd3a2','#ae6242','#5b2c1e','#24191a']
+const red=['#561d14','#ee4224','#ff7650','#b02110','#460d0b']
+const yellow=['#b75d06','#ffbd1d','#ffdc5a','#f09805','#b15b00','#6a340a']
+const orange=['#802308','#fc6a16','#ff9347','#eb480f','#991d05','#501707']
+const blue=['#11263d','#216799','#54abd5','#1b659f','#103360','#121e32']
+
+function gradient(c,x,y,w,h,colors){
+  const g=c.createLinearGradient(x,y,x+w,y+h)
+  colors.forEach((color,i)=>g.addColorStop(i/(colors.length-1),color))
+  return g
+}
+
+// Dimensions in tool-local space, with the business end pointing up.
+function workshop(c){
+  function paint(fill,x,w,y=0,h=0){
+    return Array.isArray(fill)?gradient(c,x,y,w,h,fill):fill
+  }
+  function rect(x,y,w,h,fill,r=0){
+    c.fillStyle=paint(fill,x,w)
+    c.beginPath();c.roundRect(x,y,w,h,r);c.fill()
+  }
+  function path(d,fill,x,w){
+    c.fillStyle=paint(fill,x,w);c.fill(new Path2D(d))
+  }
+  function line(d,width,fill){
+    c.lineWidth=width;c.strokeStyle=fill;c.lineJoin='round';c.stroke(new Path2D(d))
+  }
+  function oval(x,y,rx,ry,fill){
+    c.fillStyle=paint(fill,x-rx,2*rx,y-ry,2*ry)
+    c.beginPath();c.ellipse(x,y,rx,ry,0,0,2*Math.PI);c.fill()
+  }
+  function bolt(x,y,r=10){
+    oval(x,y+2,r+3,r+3,'#0c0c0daa')
+    oval(x,y,r,r,steel)
+    oval(x,y,r*.52,r*.52,'#222122')
+    line(`M${x-r*.66} ${y+r*.28}l${r*1.32} ${-r*.56}`,2,'#070709')
+  }
+  function stamp(x,y,text,size,fill='#f6eacd'){
+    c.fillStyle=fill;c.textAlign='center';c.font=`900 ${size}px Arial`
+    c.fillText(text,x,y)
+  }
+  function collar(x,y,w,h,fill){
+    rect(x-w/2,y,w,h,fill,4)
+    rect(x-w/2+3,y+1,w-6,2,'#fff6d275')
+    rect(x-w/2+3,y+h-4,w-6,4,'#100a075e')
+  }
+  return {c,path,line,rect,oval,bolt,stamp,collar}
+}
+
+function gas({c,rect,path,oval,collar,stamp,bolt}){
+  // Bent burner tube and heat-discoloured stainless shroud.
+  path('M116 94Q195 109 192 207H152Q157 148 101 127Z',steel,113,80)
+  c.save();c.rotate(-.92)
+  collar(0,71,47,106,steel)
+  collar(0,115,56,27,brass)
+  collar(0,3,77,114,steel)
+  rect(-38,3,76,78,gradient(c,0,3,0,78,['#151317ed','#331d35a8','#2f4c8260','#c37b2400']))
+  oval(0,4,38,5,steel);oval(0,3,33,3,'#131211')
+  for(let x=-30;x<=30;x+=15)rect(x-4,81,9,20,'#171518',4)
+  collar(0,106,82,9,steel);c.restore()
+  collar(172,175,63,70,brass)
+  for(let y=178;y<211;y+=8)collar(172,y,68,6,brass)
+  // Replaceable propane cylinder with rolled bottom seam.
+  path('M49 776V507Q49 454 124 433V398H220V433Q295 454 295 507V776Q295 803 268 803H76Q49 803 49 776Z',blue,49,246)
+  rect(50,504,244,193,'#0c1e33a6')
+  rect(50,499,244,8,steel);rect(50,694,244,8,steel)
+  stamp(170,554,'PROPANE',36)
+  c.save();c.translate(169,617);c.rotate(.785)
+  rect(-34,-34,68,68,'#eadbc4');rect(-29,-29,58,58,'#bd2914');c.restore()
+  path('M158 630Q141 618 159 595L161 607Q172 599 167 588Q198 615 178 630Q181 620 169 612Q169 623 158 630','#fff7df')
+  stamp(170,645,'2',13)
+  for(let j=0;j<4;j++)rect(108,711+7*j,116-j*6,3,'#eee6cf99')
+  collar(172,769,254,19,blue)
+  collar(172,402,132,34,brass)
+  for(let x=113;x<236;x+=6)rect(x,409,3,21,'#27140877')
+  collar(172,211,92,87,iron)
+  rect(54,281,134,90,rubber,18);rect(47,292,47,65,red,12)
+  rect(95,235,154,172,rubber,27)
+  path('M107 266L126 245H229L239 262V361L221 389H111Z',iron,96,144)
+  bolt(135,268);bolt(207,364)
+  oval(174,312,39,39,rubber);oval(174,308,32,32,red)
+  rect(170,280,7,23,'#f1dfbd',3)
+  stamp(217,312,'+',17);stamp(131,312,'−',17)
+}
+
+function hammer({c,rect,path,line,oval,collar,stamp},heavy){
+  const r=seeded(34)
+  if(heavy){
+    path('M-47 0H47Q31 307 54 675L61 915Q60 945 0 945Q-60 945 -61 915L-54 675Q-31 307 -47 0',
+      ['#683416','#d89042','#f8c575','#d4a15f','#965224','#572b15'],-54,108)
+    for(let i=0;i<175;i++){
+      const x=r()*74-37,y=91+r()*684
+      line(`M${x} ${y}q${r()*12-6} 58 ${r()*8-4} 147`,1+r()*2,r()>.5?'#39150630':'#fff6b73d')
+    }
+    collar(0,65,124,192,rubber)
+    for(let y=98;y<244;y+=26)collar(0,y,130,19,iron)
+    collar(0,239,126,25,yellow)
+    collar(0,647,114,273,rubber);collar(0,904,132,37,yellow)
+  }else{
+    path('M-58 52H58Q25 163 48 279H-48Q-25 163 -58 52',steel,-52,104)
+    collar(0,211,111,395,blue)
+    collar(0,199,123,34,blue);collar(0,578,129,39,blue)
+    for(let y=252;y<565;y+=26)collar(0,y,112,16,rubber)
+  }
+  // A forged octagonal head, viewed across the eye and the near striking face.
+  c.save()
+  if(!heavy)c.scale(.79,.86)
+  path('M-212 -53L-175 -91L-42 -107L62 -101L180 -76L213 -46L216 50L177 82L36 94L-52 88L-195 53Z',iron,-212,428)
+  path('M-207 -49L-172 -90L-41 -106L62 -100L180 -75L157 -37L43 -53L-65 -58Z',steel,-207,394)
+  path('M-204 -50L-61 -60L45 -55L163 -38V53L51 72L-62 65L-204 40Z',
+    gradient(c,0,-58,0,130,heavy?['#78766f','#48484b','#34363b','#1f2024']:['#457497','#274869','#10243b']))
+  line('M-201 -49L-60 -59L47 -54L156 -37',3,'#ffedcd9c')
+  path('M-213 -51L-180 -85L-157 -86L-186 -52V43L-161 60L-186 56L-215 32Z',steel,-216,58)
+  path('M149 -42L177 -76L213 -48L227 -23V38L206 70L177 82L147 51Z',steel,147,78)
+  path('M170 -35L189 -54L211 -40L222 -18V34L207 60L184 67L169 44Z',
+    gradient(c,175,-48,42,104,['#aaa8a0','#7d7b76','#44474f','#202229']))
+  oval(1,-79,54,18,'#1b1714');oval(1,-79,47,13,heavy?brass:iron)
+  rect(-38,-83,77,6,'#272321',2)
+  for(let i=0;i<165;i++){
+    const x=(i%2?174:-211)+r()*28
+    rect(x,-32+r()*66,1+r()*7,1+r()*4,r()>.6?'#fff4de80':'#231f1c70')
+  }
+  stamp(0,16,heavy?'4 KG':'1.4 KG',36,'#100f13')
+  stamp(-1,14,heavy?'4 KG':'1.4 KG',36,'#d3cbb8b3')
+  c.restore()
+}
+
+function cutter({c,rect,path,collar,bolt,oval,stamp}){
+  for(const x of [43,79,115]){
+    collar(x,83,28,348,steel)
+    collar(x,104,35,28,brass);collar(x,391,37,33,brass)
+  }
+  collar(79,225,121,27,brass);bolt(79,237,7)
+  c.save();c.rotate(-.69)
+  path('M-20 0H20L30 72H-30Z',copper,-24,48)
+  collar(0,40,60,36,copper);collar(0,63,95,49,brass)
+  collar(0,102,111,75,brass);oval(0,167,55,21,brass)
+  collar(0,2,42,7,copper);c.restore()
+  collar(79,411,149,129,brass)
+  collar(79,526,171,53,brass)
+  for(let x=1;x<162;x+=7)rect(x,534,3,37,'#3a210c70')
+  collar(79,578,139,206,rubber)
+  for(let x=19;x<145;x+=16)rect(x,581,6,195,'#afaa9580',2)
+  collar(79,765,156,95,brass)
+  for(const side of [-1,1]){
+    const x=79+side*40
+    collar(x,855,56,63,brass)
+    collar(x,908,41,71,side===1?red:['#0c3426','#4d9960','#133825'])
+    const knob=79+side*92
+    oval(knob,811,48,48,iron)
+    oval(knob,808,38,38,side===1?red:['#619f6a','#0d5030'])
+    bolt(knob,807,13)
+    stamp(knob,792,side===1?'FUEL':'O₂',13)
+  }
+  collar(164,462,55,60,steel)
+  path('M89 444H152L179 467L218 647V730H191L157 496H89Z',steel,100,111)
+  bolt(125,472,17)
+  oval(16,467,46,46,iron);oval(16,464,37,37,brass);bolt(16,464,13)
+}
+
+function bit({path,line}){
+  path('M-57 0H57L32 98L29 294H-29L-32 98Z',steel,-40,80)
+  path('M-57 0H57L43 34H-44Z',iron,-57,114)
+  line('M-57 2H57',5,'#deddd2')
+  path('M-32 98L-14 74H14L32 98L28 288H-28Z',iron,-31,62)
+}
+
+function breaker({c,rect,path,line,collar,bolt,stamp}){
+  // Side grip, spring-loaded chuck, gearbox, motor and suspended rear grip.
+  rect(-357,392,336,62,iron,17)
+  rect(-353,373,226,98,gradient(c,0,373,0,98,rubber),32)
+  rect(-374,363,37,118,rubber,14)
+  rect(-159,348,32,151,iron,12)
+  for(let x=-324;x<-160;x+=19)rect(x,376,8,91,'#04050880',4)
+  collar(0,221,113,137,rubber)
+  for(let y=221;y<316;y+=19)collar(0,y,116+(y-221)*.49,15,iron)
+  collar(0,319,163,56,iron);collar(0,332,165,15,yellow)
+  collar(0,373,191,172,iron)
+  collar(0,390,212,69,steel);bolt(-74,425,14);bolt(66,425,14)
+  for(let y=468;y<521;y+=17)collar(0,y,204,11,iron)
+  const handle='M-103 841L-103 979Q-103 1008 -70 1008H94Q124 1008 124 978V810'
+  line(handle,83,rubber);line(handle,62,iron[1]);line(handle,51,rubber[2])
+  rect(74,881,53,77,red,11)
+  path('M-93 511H101L147 566L169 774L138 890H-127L-169 817L-154 588Z',yellow,-166,334)
+  collar(0,533,230,33,iron)
+  path('M-124 605L-78 575H95L133 608L145 744H-139Z',iron,-141,286)
+  for(let y=602;y<725;y+=23){
+    rect(-85,y,172,15,'#a9a3917d',5)
+    rect(-85,y-3,172,14,'#090c0e',5)
+  }
+  for(const x of [-112,112]){
+    bolt(x,616);bolt(x,721);bolt(x,833,12)
+  }
+  rect(-91,771,182,71,rubber,6);stamp(0,808,'SDS MAX',29);stamp(0,830,'1500 W    •    17 J',14)
+  collar(0,864,279,31,iron)
+}
+
+// The blade rotates under the stationary shoe and belt cover.
+function blade({c,oval,path,rect}){
+  for(let i=0;i<30;i++){
+    c.rotate(Math.PI/15)
+    path('M-25 -228L4 -251H15L18 -228Z','#b8b5a7')
+    rect(4,-254,13,22,iron)
+    rect(10,-254,7,21,'#ffe5a7')
+    if(i%5===0){
+      rect(-5,-231,7,49,'#292b2e',3)
+      oval(-2,-184,7,7,'#292b2e')
+    }
+  }
+  for(let i=0;i<6;i++){
+    c.rotate(Math.PI/3)
+    oval(0,-144,24,24,steel);oval(0,-144,20,20,'#222227')
+  }
+}
+
+function saw({c,rect,oval,path,line,bolt,stamp,collar}){
+  c.save();c.scale(.74,1)
+  path('M-58 -280A286 286 0 0 1 58 280L28 170L-39 -164Z',iron,-59,345)
+  path('M-48 -271A275 275 0 0 1 57 269L39 178L-34 -183Z',orange,-48,318)
+  line('M-42 -260A264 264 0 0 1 62 257',6,'#ffc794')
+  line('M-25 -203A206 206 0 0 1 60 197',9,'#732105')
+  for(let i=0;i<6;i++){
+    c.rotate(-.21)
+    path('M213 2L251 -5V23L213 30Z','#ffe4a0')
+  }
+  c.restore()
+  // Offset drive, tensioner, engine shroud and front loop handle.
+  path('M-56 0Q-51 -77 34 -57L173 33L247 406L-41 401Z',iron,-52,281)
+  path('M-23 3L46 -23L148 49L204 346H54Z',steel,-46,266)
+  path('M47 53L119 78L165 309H96Z',iron,56,109)
+  oval(1,1,65,77,iron);oval(1,1,48,58,steel);bolt(0,0,28)
+  bolt(84,50);bolt(136,245,14);bolt(124,191,14)
+  const rear='M23 597V784Q23 819 54 819H212Q249 819 249 784V615'
+  line(rear,76,'#141415');line(rear,54,'#4c4840')
+  rect(172,694,65,70,red,11)
+  rect(-61,348,384,330,iron,57)
+  rect(-45,313,362,287,orange,53)
+  collar(126,579,373,93,steel)
+  rect(-10,388,273,172,rubber,25)
+  for(let i=0;i<7;i++)rect(10,404+20*i,228,10,iron,5)
+  rect(28,455,195,62,'#111417',5);stamp(126,496,'RESCUE',36)
+  for(const x of [-26,293]){
+    bolt(x,410);bolt(x,557);bolt(x,626)
+  }
+  const grip='M-35 564Q-143 554 -141 480L-134 320Q-128 273 -58 273H229Q325 273 327 370V462'
+  line(grip,70,'#100e0e');line(grip,60,'#595650');line(grip,49,'#262629')
+  rect(-70,230,295,85,gradient(c,0,230,0,85,rubber),20)
+  for(let x=-55;x<215;x+=14)rect(x,234,5,75,'#0d0c0d88',2)
+}
+
+function glove({c,rect,path,line}){
+  const hide=['#43291c','#b07843','#976035','#533524','#2a1c16']
+  path('M-3 61L164 -2L317 388H-50Z',iron,0,252)
+  path('M-42 78L178 10L213 126L-17 176Z',rubber,-30,220)
+  line('M-20 149L202 98',7,'#b27d39')
+  path('M-59 -73Q0 -153 104 -112Q157 -90 163 -32L187 49L144 104L44 137L-60 115Z',hide,-66,250)
+  for(let i=0;i<4;i++){
+    c.save();c.translate(-77+i*3,-81+i*50);c.rotate(-.15)
+    rect(-4,0,130-i*8,61,'#231a17',23)
+    rect(-4,0,125-i*8,53,gradient(c,0,0,0,54,hide),23)
+    rect(48,6,54-i*7,41,rubber,16)
+    line('M10 16Q18 5 37 8',3,'#efca8d8a')
+    c.restore()
+  }
+  path('M159 13Q120 29 73 -16L-14 -72Q-58 -115 -18 -132Q17 -143 54 -111L146 -74Z',gradient(c,71,-117,-3,125,hide))
+  path('M-24 -122Q0 -147 45 -112L26 -68Q-60 -100 -24 -122',rubber,-40,89)
+  c.setLineDash([6,5]);line('M40 -65L106 -19Q128 -8 141 -22',3,'#ffda97')
+}
+
+// Cache each moving part separately. Stamp a little dirt and surface wear
+// onto its opaque pixels once, so marks follow the tool as it moves.
+function part(draw,x,y,w,h){
+  const c=canvas(w,h),r=seeded(83+w)
+  c.save();c.translate(-x,-y);draw(workshop(c));c.restore()
+  c.globalCompositeOperation='source-atop'
+  for(let i=0;i<w*h/75;i++){
+    c.fillStyle=r()<.65?'#1b100b48':'#fff2d241'
+    c.fillRect(r()*w,r()*h,r()>.96?14*r():1+3*r(),1+3*r())
+  }
+  return ctx=>ctx.drawImage(c.canvas,x,y)
+}
+const bodies=[
+  part(gas,-46,-45,350,858),
+  part(p=>hammer(p,true),-237,-117,474,1072),
+  part(cutter,-85,-32,315,1021),
+  part(breaker,-387,203,570,856),
+  part(saw,-188,-294,566,1160),
+]
+const club=part(p=>hammer(p,false),-195,-100,390,725)
+const chisel=part(bit,-63,-6,126,306)
+const plate=part(({oval})=>{
+  oval(0,0,232,232,steel)
+  oval(0,0,208,208,'#5358624d')
+},-234,-234,468,468)
+const disc=part(blade,-258,-258,516,516)
+const hand=part(glove,-97,-148,420,544)
+
+function tool(c,index,heavy=true,motion=0,speed=0){
+  if(index===3){
+    c.save();c.translate(0,motion);chisel(c);c.restore()
+  }else if(index===4){
+    // Keep the steel reflection steady as the teeth and relief slots turn.
+    c.save();c.scale(.74,1);plate(c);c.rotate(motion)
+    if(speed>.15){
+      c.save();c.globalAlpha=.31*speed;c.rotate(-.07);disc(c);c.rotate(.14);disc(c);c.restore()
+      c.globalAlpha=1-.5*speed
+    }
+    disc(c);c.restore()
+  }
+  const body=index===1&&!heavy?club:bodies[index]
+  body(c)
+}
+
+export function art(index){
+  const c=canvas(216,216)
+  const [x,y,s,a]=[[31,20,.244,-.43],[65,50,.197,-.6],[35,24,.218,-.65],
+    [53,26,.194,-.66],[56,64,.188,-.61]][index]
+  c.translate(x,y);c.rotate(a);c.scale(s,s)
+  tool(c,index)
+  return c.canvas.toDataURL()
+}
+
+function flame(c,t,cut){
+  c.save();c.rotate(cut?-.69:-.92)
+  const h=(cut?163:142)+9*Math.sin(t*41)+6*Math.sin(t*68)
+  const r=cut?18:31,bend=Math.sin(t*34)*(cut?2:11)
+  c.globalCompositeOperation='lighter'
+  const light=c.createRadialGradient(0,-32,0,0,-32,82)
+  light.addColorStop(0,'#3ac7ff94');light.addColorStop(1,'#065bff00')
+  c.fillStyle=light;c.fillRect(-82,-114,164,164)
+  c.fillStyle=gradient(c,0,2,0,-h,['#309bffd9','#49deffcc',cut?'#c6faff99':'#4b8fff60',cut?'#50aaff00':'#ffb34900'])
+  c.beginPath();c.moveTo(-r,2)
+  c.bezierCurveTo(-r,-h*.52,bend-r*.5,-h*.72,bend,-h)
+  c.bezierCurveTo(bend+r*.72,-h*.73,r,-h*.38,r,2);c.fill()
+  for(let j=cut?-1:0;j<=(cut?1:0);j++){
+    const x=j*10,w=cut?5:19
+    c.fillStyle=gradient(c,0,0,0,-h*.6,['#64caffba','#f2ffffec','#befaff00'])
+    c.beginPath();c.moveTo(x-w,1);c.lineTo(x+bend*.2,-h*(j?.32:.6));c.lineTo(x+w,1);c.fill()
+  }
+  c.restore()
+}
+
+const ease=x=>x<0?0:x>1?1:x*x*(3-2*x)
+export function held(canvasEl){
+  const c=canvasEl.getContext('2d')
+  let previous=-1,lastTool=-1,using=false,heavy=true,started=0,stroke=-Infinity,rotation=0,speed=0
+  return (time,index,active,heavyHammer=true)=>{
+    active=Boolean(active)
+    const dt=time-previous,changed=lastTool!==index||heavy!==heavyHammer||dt<0
+    if(!changed&&using===active&&dt<(active?1/70:1/35))return
+    if(changed||active&&!using)started=time
+    if(changed){speed=rotation=0;stroke=-Infinity}
+    previous=time;lastTool=index;using=active;heavy=heavyHammer
+    c.clearRect(0,0,canvasEl.width,canvasEl.height)
+    c.save();c.scale(canvasEl.width/900,canvasEl.height/1250)
+    c.translate(Math.sin(time*1.35)*6,Math.sin(time*2.2)*6)
+    const age=time-started
+    if(index===1){
+      // Wind up, strike, rebound, recover. Pivot at the glove, not the head.
+      if(active)stroke=time-age%.68
+      const phase=Math.min(.68,time-stroke)
+      const lift=ease(phase/.145)-ease((phase-.145)/.095)
+      const hit=ease((phase-.145)/.095)-ease((phase-.25)/.34)
+      const rebound=ease((phase-.25)/.08)-ease((phase-.33)/.12)
+      const s=(heavy?1:1.16)*(1-.15*hit)
+      c.translate(562,979-85*lift-48*hit)
+      c.rotate(-.32+.26*lift-.58*hit+.12*rebound)
+      c.scale(s,s)
+      c.save();c.translate(0,heavy?-553:-403);tool(c,index,heavy);c.restore()
+      c.rotate(.54*hit)
+      hand(c)
+    }else{
+      const [x,y,s,a]=[[251,362,1.04,-.24],null,[220,378,1.08,-.41],
+        [217,331,1.12,-.53],[302,546,1.01,-.412]][index]
+      let motion=0
+      if(active)c.translate(-18,-23)
+      if(index===3&&active){
+        motion=-18*Math.sin(age*2*Math.PI*22)
+        c.translate(3*Math.cos(age*117),-motion*.25)
+      }else if(index===4){
+        const step=Math.min(.1,Math.max(0,dt))
+        speed+=(Number(active)-speed)*(1-Math.exp(-step*(active?11:7)))
+        rotation+=step*speed*24
+        motion=rotation
+        c.translate(speed*3*Math.cos(time*109),speed*3*Math.sin(time*94))
+      }
+      c.translate(x,y);c.rotate(a);c.scale(s,s)
+      tool(c,index,heavy,motion,speed)
+      if(index===0||index===2){
+        if(active)flame(c,time,index===2)
+        if(index===0){c.translate(171,696);c.scale(1.28,1.28)}
+        else c.translate(82,682)
+        hand(c)
+      }
+    }
+    c.restore()
+  }
+}
+
+// Contact effects are projected by the scene. Keep the overlay transparent.
+export function stream(layer,hand){
+  function resize(){
+    layer.width=innerWidth;layer.height=innerHeight
+  }
+  function draw(tool,active,aim,time){}
+  return {resize,draw}
+}
