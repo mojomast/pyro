@@ -6,7 +6,13 @@ const clamp=(n,a=0,b=1)=>min(b,max(a,n))
 const gap=(a,b)=>hypot(max(0,a.minX-b.maxX,b.minX-a.maxX),max(0,a.minY-b.maxY,b.minY-a.maxY),max(0,a.minZ-b.maxZ,b.minZ-a.maxZ))
 export const distance=(p,a)=>hypot(max(0,p.minX-a.x,a.x-p.maxX),max(0,p.minY-a.y,a.y-p.maxY),max(0,p.minZ-a.z,a.z-p.maxZ))
 export const tools=['torch','hammer','cutter','water']
-export const reach={torch:5,hammer:2.85,cutter:3.4,water:7,kick:2.6}
+export const reach={torch:5.4,hammer:3.75,cutter:4.65,water:7,kick:3.3}
+// A quick raid is safer. Keeping the frame up leaves more targets for
+// later, higher-paying marks. Only active play after a pickup earns the raise.
+export function bountyValue(s){
+  const tier=s.loot?min(4,Math.floor(s.elapsed/30)):0
+  return s.baseBounty+1000*tier
+}
 export function marketLayout(){
   return [
     ['cell',0,7.45],['fuel',-1.2,6.55],['fuel',1.35,6.5],
@@ -23,25 +29,25 @@ export function createJob(source,site,options={}){
   const player={x:site.x,y:1.55,z:site.z+dir*10.9}
   const start={...player},events=[],parts=source.map(p=>({...p}))
   for(const [role,u,v] of options.layout||marketLayout()){
-    const x=site.x+dir*u,z=site.z+dir*v,h=role==='cell'?.94:role==='safe'?.58:.46
+    const x=site.x+dir*u,z=site.z+dir*v,h=role==='cell' ? .94 : role==='safe' ? .58 : .46
     const kind=role==='fuel'?'cardboard':role==='sand'?'stone':'metal'
     parts.push({extra:true,role,kind,name:({cell:'Pressure tank',safe:'Lockbox',fuel:'Packing crate',sand:'Sandbag'})[role],
       x,y:h,z,minX:x-.42,maxX:x+.42,minY:0,maxY:h*2,minZ:z-.42,maxZ:z+.42,
       zone:Number(u>0)+2*Number(v<0)})
   }
   const safes=parts.filter(p=>p.role==='safe')
-  const s={site:site.name,phase:'case',job:1,total:1,score:0,bank:0,heat:1,chain:0,best:0,
-    life:100,seconds:150,lost:0,loot:0,lootTotal:safes.length,tool:0,charge:0,water:6,prep:3,
-    wind:'East',goal:'',outside:true,reason:'',seed:'MARKET',time:0,elapsed:0,streak:0,
-    collapsed:false,fire:0,byTool:{},warnings:0,peak:1,prepUsed:0}
   const wind=options.wind||{x:1,z:0}
-  Object.assign(s,{wind:options.windName||'East',seed:options.seed||'MARKET',job:stage,total:options.total||1,
+  const s={site:site.name,phase:'case',score:0,bank:0,heat:1,chain:0,best:0,
+    life:100,lost:0,loot:0,lootTotal:safes.length,tool:0,charge:0,prep:3,
+    goal:'',outside:true,eligible:false,reason:'',time:0,elapsed:0,streak:0,
+    collapsed:false,fire:0,byTool:{},peak:1,prepUsed:0,
+    wind:options.windName||'East',seed:options.seed||'MARKET',job:stage,total:options.total||1,
     weather:options.weather||'Dry',twist:options.twistName,hook:options.hook,water:twist===2?3:6,
-    seconds:150-5*(stage-1)})
+    seconds:150-5*(stage-1),baseBounty:twist===3?900:450,bounties:0,jackpot:false}
   const links=parts.map(()=>[]),supports=[],lost=[0,0,0,0]
   for(const [i,p] of parts.entries()){
     Object.assign(p,{id:i,heat:0,consumed:0,wet:0,dead:false,loose:false,burning:false,cut:0,
-      incoming:0,vent:0,origin:'',timer:0,done:false,age:0,scored:false,cracked:false})
+      vent:0,origin:'',scored:false,cracked:false})
     if(p.role==='support')supports.push(p)
     if(p.role==='cell')p.name='Pressure tank'
     if(p.role==='safe')p.value=640+Math.round(165*(6-dir*(p.z-site.z)))
@@ -53,7 +59,7 @@ export function createJob(source,site,options={}){
     }
   }
   const physics=impacts(parts,onContact)
-  let nextSwing=0,nextWater=0,lastHit=-10,nextPulse=5,leanX=0,leanZ=0,nextBurn=0
+  let nextSwing=0,nextWater=0,lastHit=-10,nextPulse=5,leanX=0,leanZ=0
   const emit=(type,p,extra)=>events.push({type,p,kind:p?.kind,time:s.time,...extra})
   const playing=()=>s.phase==='live'||s.phase==='warning'
   const finished=()=>s.phase==='escaped'||s.phase==='caught'
@@ -67,16 +73,21 @@ export function createJob(source,site,options={}){
     if(!playing())return
     s.chain++
     s.best=max(s.best,s.chain)
-    s.heat=min(8,s.heat+.18+(verb!==s.lastVerb ? .19 : 0))
+    s.heat=min(8,s.heat+(verb===s.lastVerb ? .075 : .38))
     s.lastVerb=verb
     s.peak=max(s.peak,s.heat)
     s.streak=5
-    const bounty=p&&s.mark===p.id&&verb!=='spread'&&verb!=='collapse'
+    const bounty=p&&s.mark===p.id&&verb!=='spread'&&verb!=='collapse' ? bountyValue(s) : 0
     if(bounty){
-      s.mark=null;emit('bounty',p)
+      s.mark=null;s.bounties++
+      if(s.loot&&s.elapsed>=120)s.jackpot=true
+      emit('bounty',p,{bonus:bounty})
       if(mods.has('siphon')){s.life=min(100,s.life+24);s.water=min(6,s.water+2)}
     }
-    const amount=Math.round((base+(bounty?(twist===3?900:450):0))*s.heat)
+    // Salvage is the payday. A cascade at the door builds Heat but
+    // unmanned destruction alone cannot match a trip through the building.
+    const credit=s.loot||p?.role==='safe'||verb==='cutter'||verb==='water'?1:.35
+    const amount=Math.round((base*credit+bounty)*s.heat)
     s.score+=amount
     s.byTool[verb]=(s.byTool[verb]||0)+amount
     emit('chain',p,{amount,chain:s.chain,verb})
@@ -88,8 +99,8 @@ export function createJob(source,site,options={}){
     emit(escaped?'escape':'caught',null)
   }
   function escape(){
-    if(playing()&&outside()){
-      if(s.lost>=5)award(null,320+240*s.loot,'collapse')
+    if(playing()&&outside()&&(s.loot||s.lost>=5&&(s.entered||s.prepUsed))){
+      if(s.lost>=5)award(null,320+300*s.loot,'collapse')
       finish(true,s.lost>=5?'Beat the collapse':'Out alive')
       return true
     }
@@ -148,6 +159,10 @@ export function createJob(source,site,options={}){
     }
     if(p.role!=='support')return
     s.lost++
+    if(s.lost>5&&s.phase==='warning'){
+      s.seconds=max(min(s.seconds,1.5),s.seconds-1.5)
+      emit('shock',p)
+    }
     if(twist===1&&s.phase==='live')s.seconds+=5
     if(mods.has('aftershock'))s.protection=s.time+12
     if(++lost[p.zone]===2&&s.lost<5)drop(p.zone)
@@ -185,8 +200,13 @@ export function createJob(source,site,options={}){
       if(['prop','fuel','sand','cell'].includes(q.role)&&!q.loose)
         launch(q,dx/len,dz/len,11*power,4*power,verb)
       if(!steam)burn(q,1.9*power,verb)
-      const damage=q.role==='support'?(steam&&mods.has('boiler')?4:q.cut>=1?1.8:style==='service'?1.1:style==='garage'?.72:.43):q.role==='safe'?.42:1.25
-      crack(q,power*damage*(steam?.82:1),q.cut>=1?'cutter':verb)
+      let damage=q.role==='safe' ? .18 : 1.25
+      if(q.role==='support'){
+        damage=style==='service' ? 1.1 : style==='garage' ? .72 : .43
+        if(q.cut>=1)damage=1.8
+        if(steam&&mods.has('boiler'))damage=4
+      }
+      crack(q,power*damage*(steam ? .82 : 1),q.cut>=1?'cutter':verb)
     }
     const d=hypot(player.x-p.x,player.z-p.z)
     if(d<radius){
@@ -209,7 +229,8 @@ export function createJob(source,site,options={}){
     if(p.role==='cell'&&p.vent) p.vent=min(.12,p.vent)
     if(q.role==='prop'&&!q.loose&&speed>6)
       launch(q,p.body.velocity.x*.08,p.body.velocity.z*.08,speed,2,verb)
-    crack(q,force*(q.role==='support'&&q.cut<1?.29:1),q.cut>=1?'cutter':verb)
+    const transfer=q.role==='support'&&q.cut<1 ? .29 : q.role==='safe' ? .52 : 1
+    crack(q,force*transfer,q.cut>=1?'cutter':verb)
     emit('impact',q,{power:force})
   }
   function act(verb,p,dt=0,dirX=0,dirZ=-dir,charge=0){
@@ -251,16 +272,16 @@ export function createJob(source,site,options={}){
       }
     }else{
       if(s.time<nextSwing)return false
-      const kick=verb==='kick',power=kick?.41:clamp(charge)
-      nextSwing=s.time+(kick?.44:.38)
+      const kick=verb==='kick',power=kick ? .41 : clamp(charge)
+      nextSwing=s.time+(kick ? .44 : .38)
       emit(kick?'kick':'hit',p,{power})
       if(['cell','fuel','prop','sand'].includes(p.role)){
         launch(p,dirX,dirZ,6+12*power,1.4+power*3,verb)
         if(p.role==='cell'&&(power>.76||kick&&mods.has('fuse'))||!kick&&mods.has('brand'))burn(p,1,verb)
       }else{
         if(p.role==='safe'&&s.phase==='case')return false
-        const strength=p.role==='support'?.26:p.role==='safe'?.47:p.kind==='glass'?2:.94
-        const value=(kick?.32:.16+power*1.15)*strength
+        const strength=p.role==='support' ? .26 : p.role==='safe' ? .47 : p.kind==='glass'?2:.94
+        const value=(kick ? .32 : .16+power*1.15)*strength
         if(s.phase==='case'&&p.role==='support')return false
         crack(p,kick&&mods.has('boot')&&p.consumed>.1?1:value,p.cut>=1?'cutter':verb)
       }
@@ -290,6 +311,8 @@ export function createJob(source,site,options={}){
       return
     }
     s.outside=outside()
+    if(!s.outside)s.entered=true
+    s.eligible=!!(s.loot||s.lost>=5&&(s.entered||s.prepUsed))
     let danger=0
     s.fire=0
     scratch.fill(0)
@@ -311,7 +334,7 @@ export function createJob(source,site,options={}){
         if(p.vent<=0){destroy(p,p.origin);pulse(p,false,p.origin)}
       }
       if(!p.burning)continue
-      p.age+=dt;s.fire++
+      s.fire++
       const near=distance(p,player)
       danger=max(danger,clamp(1-near/2.25))
       if(p.loose){
@@ -334,7 +357,7 @@ export function createJob(source,site,options={}){
         }else crack(p,dt/(post?91:mat.burn*5.2),p.cut>=1?'cutter':p.origin)
       }else if(scratch[p.id]>0){
         burn(p,dt*min(.105,scratch[p.id])*mat.catch,'spread')
-      }else if(!p.vent)p.heat=max(0,p.heat-dt*(post&&mat.hard?.012:.055))
+      }else if(!p.vent)p.heat=max(0,p.heat-dt*(post&&mat.hard ? .012 : .055))
       // Hot metal and concrete lose load capacity without ever igniting.
       // A failed corner transfers load to the other heated posts.
       if(post&&mat.hard&&p.heat>.34&&playing())
@@ -345,7 +368,8 @@ export function createJob(source,site,options={}){
           s.water=6
           for(const q of parts)if(distance(q,player)<2.6){q.heat=0;q.burning=false;q.wet=1}
         }
-        award(p,p.value,p.origin);emit('loot',p)
+        s.eligible=true
+        award(p,p.value*(s.lastCall?2:1),p.origin);emit('loot',p)
       }
     }
     if(!playing())return
@@ -364,11 +388,18 @@ export function createJob(source,site,options={}){
         if(landing){burn(landing,.55,'spread');emit('ember',target,{to:landing})}
       }
     }
+    if(s.phase==='warning'&&s.lost>=5&&!s.outside){
+      const depth=clamp(min(7.25-abs(player.z-site.z),8.2-abs(player.x-site.x))/2.5)
+      hurt(dt*depth*(s.lastCall?29:10),'Stayed under a failing roof',null)
+    }
     if(danger>.05)hurt(dt*danger*9,'Caught in the fire',null)
     else if(s.outside)s.life=min(100,s.life+dt*3)
     if(s.seconds<=10)warn()
+    if(s.phase==='warning'&&s.seconds<=5&&!s.lastCall){
+      s.lastCall=true
+      emit('lastCall',null)
+    }
     if(s.seconds<=0)finish(false,s.lost>=5?'Buried by the roof':'Missed extraction')
-    if(s.fire&&s.elapsed>=nextBurn){nextBurn=s.elapsed+1;emit('burn',null)}
   }
   function step(dt){
     while(dt>1e-7){const h=min(dt,.05);tick(h);dt-=h}

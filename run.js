@@ -51,10 +51,28 @@ export function plan(value){
     // overlap the largest packed assemblies, including the press.
     const slots=shuffle([[-1,2.1],[1,1.45],[-1,.45],[1,-.45],[-1,-1.25],
       [1,-1.95],[-1,-2.9],[1,-3.45],[-1,-4.65],[1,-4.9]],key+'/cargo')
-    const layout=[['cell',0,7.45],['fuel',-1.2,6.55],['fuel',1.35,6.5],
-      ['safe',-1.12*flip,3.45],['fuel',1.14*flip,3.7]]
+    // Different sightlines and approach lanes. The rear of the depot is
+    // guarded by press stock; the service bay has an open central ramp.
+    const fronts={
+      market:[['cell',0,7.45],['fuel',-1.2,6.55],['fuel',1.35,6.5]],
+      warehouse:[['cell',-1.28,6.9],['fuel',-2.5,7.6],['fuel',-3.65,7.6],['sand',2,7.1]],
+      garage:[['cell',1.32,7.7],['sand',-1.7,6.3],['fuel',2.45,6.75]],
+      storage:[['cell',0,6.35],['fuel',-2,7.2],['fuel',-3,7.2],['fuel',-4,7.2]],
+      office:[['cell',1.25,6.95],['sand',-2.4,7.2]],
+      service:[['cell',-1.8,7.9],['cell',1.8,7.9]]
+    }
+    const layout=[...fronts[site.style],['safe',-1.12*flip,3.45],['fuel',1.14*flip,3.7]]
     const roles=['safe','safe','safe','safe','sand','cell','fuel','fuel','fuel','cell']
     for(const [k,[a,b]] of slots.entries())layout.push([roles[k],a*1.08*flip,b])
+    const sideLoot={
+      office:[[-4,2.55],[4,-2.55]],warehouse:[[4.4,2.2],[4.35,-2.4]],
+      garage:[[-4.6,2.4],[-4.5,-2.5]],service:[[4.55,3.25],[4.5,-3.2]],
+      storage:[[4.05,0],[-4.05,0]]
+    }
+    if(i>0)layout.filter(a=>a[0]==='safe').slice(-2).forEach((a,k)=>{
+      const [x,z]=sideLoot[site.style][k]
+      a[1]=x;a[2]=z
+    })
     if(i>0){
       for(const side of [-1,1]){
         layout.push(['cell',side*4.4,-6.75],['fuel',side*2.8,-6.75],

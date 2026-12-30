@@ -5,6 +5,10 @@ dist/
 __pycache__/
 *.png
 !/sandbox-fire.png
+!/market-live.png
+!/market-payoff.png
+!/market-phone-live.png
+!/market-bench-collapse.png
 models/raw-*.glb
 .env
 .env.local

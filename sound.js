@@ -59,6 +59,202 @@ function panNode(ctx, pan) {
   return node;
 }
 
+// Synthesize the kit once, on the first enabled job frame. The pitched voices
+// share an F# fundamental; playback rate transposes their entire decay.
+function jobKit(ctx, noise) {
+  const rate = 24000, tau = 2 * Math.PI, sin = Math.sin;
+  const white = noise.getChannelData(0);
+  const render = (seconds, sample) => {
+    const buffer = ctx.createBuffer(1, Math.ceil(rate * seconds), rate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < data.length; i++) {
+      const t = i / rate;
+      const edge = Math.min(1, t * 1200, (seconds - t) * 70);
+      data[i] = edge * sample(t, tau * 46.25 * t, white[i], white[i] - white[i + 1]);
+    }
+    return buffer;
+  };
+  return {
+    kick: render(.38, (t, x, n) =>
+      Math.tanh(1.8 * sin(x + 12 * (1 - Math.exp(-58 * t))) + .45 * n * Math.exp(-290 * t)) * Math.exp(-11 * t)),
+    snare: render(.29, (t, x, n) =>
+      .62 * sin(3.83 * x + 1 - Math.exp(-90 * t)) * Math.exp(-32 * t) +
+      (.57 * n + .26 * sin(13.3 * x) * sin(7.4 * x)) * Math.exp(-18 * t)),
+    tick: render(.12, (t, x, n, air) =>
+      (.38 * air + .31 * sin(72 * x) * sin(19.2 * x)) * Math.exp(-46 * t)),
+    bass: render(.69, (t, x) => {
+      const bite = Math.exp(-19 * t);
+      const body = sin(x + .61 * bite * sin(3 * x)) + .43 * sin(2 * x) + .22 * sin(3.008 * x);
+      return Math.tanh((1.4 + 1.7 * bite) * body) * Math.exp(-4.7 * t);
+    }),
+    pipe: render(.84, (t, x) =>
+      (.63 * sin(4 * x) + .24 * sin(8.024 * x) + .33 * sin(21.2 * x) * Math.exp(-38 * t)) * Math.exp(-6 * t)),
+  };
+}
+
+// Sixteenth-note positions and intervals above the current bass root.
+const roots = [0, 0, 3, 0, 0, 5, 3, 1];
+const bassLines = [
+  { 0: 0, 3: 12, 6: 0, 10: 7, 14: 0 },
+  { 0: 0, 5: 0, 7: 7, 10: 12, 13: 0 },
+];
+const pipeLines = [
+  { 2: 12, 5: 7, 11: 0 },
+  { 3: 7, 9: 12, 14: 3 },
+  { 2: 7, 5: 0, 11: 12, 13: 7 },
+  { 3: 0, 9: 7, 12: 3, 15: 0 },
+];
+
+class JobMusic {
+  constructor(ctx, noise, limiter) {
+    this.ctx = ctx;
+    this.kit = jobKit(ctx, noise);
+    this.notes = new Map();
+    this.tone = filter(ctx, 'lowpass', 1400, -3);
+    this.level = ctx.createGain();
+    this.level.gain.value = .088;
+    this.tone.connect(this.level).connect(limiter);
+    this.left = panNode(ctx, -.39);
+    this.right = panNode(ctx, .39);
+    this.left.connect(this.tone);
+    this.right.connect(this.tone);
+    this.step = 0;
+    this.drive = 0;
+    this.next = null;
+  }
+
+  duck() {
+    const t = this.ctx.currentTime, gain = this.level.gain;
+    gain.cancelScheduledValues(t);
+    gain.setTargetAtTime(.039, t, .012);
+    gain.setTargetAtTime(.088, t + .095, .14);
+  }
+
+  note(name, at, pitch, volume, gate, output = this.tone) {
+    const src = this.ctx.createBufferSource(), env = this.ctx.createGain();
+    src.buffer = this.kit[name];
+    src.playbackRate.value = 2 ** (pitch / 12);
+    env.gain.value = volume;
+    src.connect(env).connect(output);
+    this.notes.set(src, { gain: env.gain, at });
+    src.onended = () => {
+      src.disconnect();
+      env.disconnect();
+      this.notes.delete(src);
+    };
+    src.start(at);
+    if (gate) {
+      env.gain.setTargetAtTime(0, at + gate, .01);
+      src.stop(at + gate + .06);
+    }
+  }
+
+  pause() {
+    if (this.next === null && !this.notes.size) return;
+    const now = this.ctx.currentTime;
+    for (const [src, { gain, at }] of this.notes) {
+      gain.cancelScheduledValues(now);
+      gain.setTargetAtTime(0, now, .004);
+      src.stop(at > now ? now : now + .024);
+    }
+    this.notes.clear();
+    this.tone.frequency.cancelScheduledValues(now);
+    // Up to two sixteenths may have been scheduled ahead of the playhead.
+    if (this.next !== null) {
+      if (this.lastTick > now) this.step--;
+      if (this.previousTick > now) this.step--;
+    }
+    this.next = null;
+    this.lastTick = this.previousTick = 0;
+  }
+
+  finish(escaped) {
+    const at = this.ctx.currentTime + .035;
+    this.note('kick', at, escaped ? 0 : -4, .85);
+    this.note('bass', at, escaped ? 0 : 1, .76);
+    if (escaped) {
+      this.note('pipe', at + .08, 7, .56, 0, this.left);
+      this.note('pipe', at + .23, 12, .64, 0, this.right);
+      this.note('pipe', at + .24, 0, .46);
+    } else {
+      this.note('snare', at + .16, -8, .48);
+      this.note('bass', at + .22, -5, .61);
+    }
+  }
+
+  update({ phase, heat = 1, life = 100, chain = 0 }) {
+    const now = this.ctx.currentTime, casing = phase === 'case';
+    const warning = phase === 'warning', ending = phase === 'escaped' || phase === 'caught';
+    if (phase !== this.phase) {
+      this.phase = phase;
+      if (ending || casing) {
+        this.pause();
+        this.step = this.drive = 0;
+        if (ending) this.finish(phase === 'escaped');
+      }
+    }
+    if (ending) return;
+    // Keep time on the audio clock. A stalled frame never queues missed beats.
+    if (this.next === null || this.next < now) this.next = now + .012;
+    while (this.next < now + .16) {
+      const danger = clamp((45 - life) / 45);
+      const pressure = warning ? 1 : clamp(.68 * (heat - 1) / 7 + .48 * danger + .19 * clamp(chain / 8));
+      this.drive += (pressure - this.drive) * (warning ? .6 : .22);
+      const tick = 15 / (casing ? 94 : 104 + 24 * this.drive + (warning ? 6 : 0));
+      const at = this.next + (this.step % 2 ? tick * .074 : 0);
+      this.previousTick = this.lastTick;
+      this.lastTick = at;
+      this.tone.frequency.setTargetAtTime(casing ? 1400 : 2750 + 2700 * this.drive, at, .09);
+      this.playStep(at, tick, casing, warning, chain);
+      this.next += tick;
+      this.step++;
+    }
+  }
+
+  playStep(at, tick, casing, warning, chain) {
+    const s = this.step % 16, bar = Math.floor(this.step / 16);
+    const root = roots[bar % 8], answer = bar % 2;
+    const reprise = bar % 16 >= 8;
+    const hot = this.drive > .44, turn = bar % 4 === 3 && s >= 12;
+    const side = answer ? this.left : this.right;
+    const bass = bassLines[answer][s];
+    const pipe = pipeLines[(bar + (reprise ? 2 : 0)) % 4][s];
+    if (casing) {
+      if (s === 0 || s === 10) this.note('bass', at, root, s ? .32 : .51);
+      if (s === 6 || s === 14) this.note('tick', at, -6, .21, 0, side);
+      if (pipe != null && s < 10) this.note('pipe', at, root + pipe - 12, .31, 0, side);
+      return;
+    }
+
+    // Leave half a bar for a drum pickup before returning to the opening riff.
+    if (bar % 16 === 15 && s >= 8 && !warning) {
+      if (s === 8) this.note('pipe', at, root - 12, .5);
+      if (s >= 13) this.note('snare', at, s - 16, .2 + (s - 13) * .18);
+      return;
+    }
+    // Let the kick speak first, then bring in the clipped bass behind it.
+    const kick = s === 0 || s === (answer ? 7 : 6) || s === (reprise ? 11 : 10) || (hot && s === 8);
+    if (kick) this.note('kick', at, 0, s === 0 ? 1 : .81);
+    if (bass != null) {
+      this.note('bass', at + (kick ? .038 : 0), root + bass, .72 + .12 * this.drive, tick * (s ? 1.22 : 2.34));
+    } else if ((hot && s === 2) || (warning && s % 4 === 1)) {
+      this.note('bass', at, root + 12, .48, tick * .57);
+    }
+    if (s === 4 || s === 12) this.note('snare', at + .009, s === 4 ? 0 : -1, .77);
+    if (s % 4 === 2 || (hot && s % 2 === 0) || (warning && s % 2)) {
+      this.note('tick', at, s % 4 === 2 ? -3 : 2, s % 4 === 2 ? .45 : .23, 0, s % 4 < 2 ? this.left : this.right);
+    }
+    if (pipe != null && (answer || hot || s < 8)) {
+      const octave = reprise && s < 8 && !warning ? -12 : 0;
+      this.note('pipe', at, root + pipe + octave, .37 + .08 * this.drive, 0, side);
+    }
+    if ((chain >= 3 && (s === 3 || s === 11)) || (turn && s > 12)) {
+      this.note('snare', at, s - 10, .28, tick * .55, side);
+      if (chain >= 7 || warning) this.note('tick', at + tick * .46, 3, .32, 0, side);
+    }
+  }
+}
+
 export class Sound {
   constructor() {
     this.muted = false;
@@ -94,6 +290,7 @@ export class Sound {
     this.master = c.createGain();
     this.master.gain.value = this.muted ? 0 : .66;
     const limiter = c.createDynamicsCompressor();
+    this.limiter = limiter;
     limiter.threshold.value = -17;
     limiter.knee.value = 10;
     limiter.ratio.value = 5;
@@ -168,11 +365,21 @@ export class Sound {
     gain.setValueAtTime(current, t);
     gain.linearRampToValueAtTime(muted ? 0 : .66, t + .025);
     if (muted) {
+      this.score?.pause();
       this.lastJob.clear();
       for (const sources of this.voices) {
         for (const src of sources) src.stop(t + .026);
       }
     }
+  }
+
+  music(state) {
+    if (!state?.enabled || this.muted || this.ctx?.state !== 'running') {
+      this.score?.pause();
+      return;
+    }
+    this.score ??= new JobMusic(this.ctx, this.noise, this.limiter);
+    this.score.update(state);
   }
 
   // A voice groups several short, independently enveloped grains at one position.
@@ -235,6 +442,7 @@ export class Sound {
     const priority = ['warning', 'collapse', 'escape', 'caught', 'cash'].includes(type);
     if (!priority && this.voices.size >= 18) return;
     this.lastJob.set(type, now);
+    if (priority || type === 'blast' || type === 'hit') this.score?.duck();
 
     const force = clamp(power || 0);
     const p = random(.94, 1.06);

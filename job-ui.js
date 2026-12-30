@@ -98,7 +98,8 @@ export function jobUI(command){
             <h3>Bring down 5 supports</h3>
             <p>You get 3 prep cuts before ignition.</p>
             ${tools.map(([name,,hint],i)=>`<div class="job-tip">${images[i]}<span><b>${name}</b> ${hint}</span></div>`).join('')}
-            <p>After ignition, step outside and press <b>E</b> or tap <b>Extract</b>.</p>
+            <p>Collect gold, or bring down five supports after entering or cutting. Step outside the teal line and press <b>E</b> or tap <b>Extract</b>.</p>
+            <p>After your first pickup, marks pay an extra 1,000 × Heat for each 30 seconds since ignition. Hit a mark after two minutes and escape for a jackpot.</p>
           </details>
           <h3>Leave job</h3>
           <div class="job-links">${action('foundry',Warehouse,'Warm-ups')}${action('sandbox',Boxes,'Sandbox')}</div>
@@ -217,10 +218,11 @@ export function jobUI(command){
     if(live){
       const t=Math.max(0,Math.ceil(s.seconds))
       text('time',`${pad(Math.floor(t/60))}:${pad(t%60)}`)
-      text('danger',warning?'Collapse':'Deadline')
+      text('danger',warning&&s.lost>=5?'Collapse':'Deadline')
       clock.classList.toggle('job-urgent',warning||t<=10)
     }
-    visible(exit,live&&s.outside)
+    visible(exit,live&&s.outside&&s.eligible)
+    hud.classList.toggle('job-alarm',warning)
     text('life',Math.ceil(s.life))
     meter(vitals,Math.ceil(s.life))
     vitals.classList.toggle('job-critical',s.life<=25)
@@ -233,7 +235,7 @@ export function jobUI(command){
     })
   }
   let timer
-  function toast(message){
+  function toast(message,duration=2100){
     clearTimeout(timer)
     if(dialog.open){
       feedback.textContent=message
@@ -241,13 +243,16 @@ export function jobUI(command){
     }else{
       notice.textContent=message
       notice.classList.add('job-show')
-      timer=setTimeout(()=>notice.classList.remove('job-show'),2100)
+      timer=setTimeout(()=>{notice.classList.remove('job-show');notice.textContent=''},duration)
     }
   }
   function panel(view,s){
     if(!view){
       dialog.close()
       hud.hidden=false
+      clearTimeout(timer)
+      notice.classList.remove('job-show')
+      notice.textContent=''
       return
     }
     const paused=view==='pause',escaped=s.phase==='escaped',final=!paused&&s.job>=s.total
@@ -281,7 +286,8 @@ export function jobUI(command){
     }else{
       const outcome=escaped?'Escaped':'Caught'
       text('title',final?'Run complete':outcome)
-      text('reason',[final&&outcome,s.reason].filter(Boolean).join(' • '))
+      const rank=s.bank>=65000?'Gold':s.bank>=32000?'Silver':s.bank>=12000?'Bronze':''
+      text('reason',[final&&outcome,s.reason,rank||'Bronze at 12,000',s.bounties&&`${s.bounties} marked`,escaped&&s.jackpot&&'Jackpot'].filter(Boolean).join(' • '))
       text('rate',escaped?'Banked':'12% banked')
       text('points',points.format(s.score))
       text('best',s.best)

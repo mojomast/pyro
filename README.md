@@ -1,15 +1,15 @@
-# PYRO — The Foundry
+# PYRO — Ironworks
 
-PYRO is a single-player destruction game built with Three.js r188. Take on ten demolition contracts, explore six buildings in the Ironworks district, or build experiments with 24 materials in the sandbox.
+Four buildings. Three upgrades. One run through the Ironworks. Launch a tank through the market, steal the gold while the shelves are burning, and get across the teal line before the roof comes down.
 
-![The materials sandbox with a burning woodland clearing, material palette and brush controls](sandbox-fire.png)
+![Central market in first person during a fire](market-live.png)
 
 ## Run locally
 
 Install Node.js 22.12 or later and Git. The repository includes all 16 packed models, so Blender is optional.
 
 ```sh
-git clone https://github.com/mojomast/pyro.git
+git clone -b fun https://github.com/mojomast/pyro.git
 cd pyro
 npm ci
 npm run dev
@@ -19,13 +19,48 @@ Open the local URL printed by Vite. Use the menu or append a query string to tha
 
 | Mode | URL path | What carries over |
 | --- | --- | --- |
-| [Foundry](#foundry-contracts) | `/` | Campaign progress, equipment, skills and records |
-| [Ironworks district](#ironworks-district) | `/?mode=district` | Shared progression, wreckage and payouts |
+| [Ironworks run](#ironworks-run) | `/` or `/?mode=district` | Local run and site records |
+| [Foundry warm-ups](#foundry-contracts) | `/?mode=foundry` | Campaign progress, equipment, skills and records |
+| [Legacy free roam](#legacy-free-roam) | `/?mode=roam` | Shared warm-up progression, wreckage and payouts |
 | [Materials sandbox](#materials-sandbox) | `/?mode=sandbox` | One manually saved experiment |
 
 Use a browser with hardware acceleration enabled. The game uses WebGPU when available and WebGL 2 otherwise. If the arena looks blank, force compatibility mode with `/?renderer=webgl` or add `&renderer=webgl` to a mode URL. This reduces render resolution and disables multisample antialiasing. Fonts, textures, models, effects and audio are bundled or generated at runtime.
 
+## Ironworks run
+
+Start in Central market. Take as long as you like to scout, move crates and notch three striped supports. Your first torch use or ignition starts the clock. Hit the red tank with a charged swing for a different opening. Use either door, or break your own exit.
+
+| Input | Action |
+| --- | --- |
+| WASD / Shift | Walk / sprint. Right-drag or use arrows to look. L locks the mouse. Esc releases it. |
+| Left mouse / Space | Work at the reticle. On a touchscreen use the two sticks and press the scene. |
+| 1 · Torch | Start fires. Aim through a burning part to steer heat into its neighbors. |
+| 2 · Hammer | Hold to wind up. Release to strike, break a lock or launch loose cargo. |
+| 3 · Cutter | Hold on a striped support to weaken it. Your cuts bias the direction of the fall. |
+| 4 · Water | Quench fire and venting tanks. Hot glass shatters; hot steel makes steam. Try spraying a hot lock. |
+| Q · Kick | Send a crate, tank or sandbag down the aisle. Sand smothers nearby fire on impact. |
+| E · Extract | Collect gold, or drop five supports after entering or cutting. Cross the teal line to bank the haul. Getting caught keeps only 12%. |
+| R / Esc | Instantly retry the current job / pause. A retry replaces this job's score. |
+
+Spreading fire and destruction grow Heat up to ×8. Switching methods builds it faster. Five quiet seconds break a chain. Follow timed gold marks for bonus points. Walk up to open safes to collect their contents. A gold **Collect** label means the valuables are still inside. The deeper boxes pay more. Burning the entrance builds Heat, but destruction pays less before the first pickup. Bronze, silver and gold require 12,000, 32,000 and 65,000 banked points respectively.
+
+**Try a bounty run.** Start by heating and spraying a lock, then collect the gold. Now every 30 seconds since ignition adds another 1,000 × Heat to each marked hit. Keep the frame standing, chase the gold markers and save a few targets for the two-minute jackpot. In a normal job the final tier pays 4,450 × Heat per mark.
+
+Two lost supports in a corner drop that section. Five start the final countdown. Each additional failure costs time, and staying under the failing roof costs health. Loot doubles in the last five seconds. Leave early for a smaller payout, or wait for the collapse bonus.
+
+![The charred roof falling over the market after extraction](market-bench-collapse.png)
+
+![Three different upgrade choices after a job](market-payoff.png)
+
+Pick one of three upgrades after each of the first three jobs. Builds last one run. Try pairing **Shear line** with **Steel toe** to bring down a corner with a cut and two kicks. **Rain barrel** and **Boiler kick** convert hot locks into escapes. The run starts at the timber market, visits two of the depot, offices and storage, and ends at Motor works or Service bay. Presses transfer heat, glass breaks overload servers, burning cargo weakens steel, hot engines burst and tank blasts fracture concrete.
+
+Enter a seed in Pause, or open `/?seed=BOLT`. **Share** copies a URL for the same route, cargo, wind, rain, twist and draft sequence given the same picks. Scores are local to the browser (`pyro.runs.v1`); reload starts a fresh attempt. Pause also controls the procedural soundtrack, effects, camera shake and rendering quality. Phones start on Performance. Reduced motion suppresses camera jolts, head bob and the slow-motion finish.
+
+The simulation in `job-sim.js` runs independently of Three.js. `impacts.js` uses Cannon ES rigid bodies with simplified box colliders for thrown and falling assemblies. Chips and dust are visual effects. Only the current job's building participates. These are accelerated arcade rules.
+
 ## Materials sandbox
+
+![The materials sandbox with a burning woodland clearing, material palette and brush controls](sandbox-fire.png)
 
 Choose **Sandbox** from the foundry or district, or open `/?mode=sandbox`. All 24 materials are available immediately. The 21 × 15 tray holds six layers (1,890 samples). Start with the woodland clearing, try one of five other presets, or use **Menu → Clear board** for an empty tray.
 
@@ -71,9 +106,9 @@ Design references: [NIST Fire Dynamics](https://www.nist.gov/el/fire-research-di
 
 The browser automatically saves the selected contract, unlocks, purchases, records and district progress under `pyro-foundry.v1`. Reloading restarts the selected contract. Settings use `pyro.preferences`. Saves are specific to the browser and site origin, including the port. Switching renderers on the same site keeps your progress.
 
-## Ironworks district
+## Legacy free roam
 
-Choose **Open world**, press **M** in the foundry, or open `/?mode=district`. The district is a connected 100 × 80 m industrial neighborhood. All six buildings have furnished ground floors, front and rear entrances, and two independent objectives. You can tackle them in any order.
+Open `/?mode=roam` to revisit old wreckage and the original equipment progression. The district is a connected 100 × 80 m industrial neighborhood. All six buildings have furnished ground floors, front and rear entrances, and two independent objectives. You can tackle them in any order.
 
 | Site | Equipment or stock objective |
 | --- | --- |
@@ -90,7 +125,7 @@ Choose **Open world**, press **M** in the foundry, or open `/?mode=district`. Th
 - Tools, gear, XP, shards, skills and embers are shared with the foundry. Completing all 12 objectives earns an extra three shards.
 - Destroyed parts and payouts persist between visits. Unfinished collapses resume when you return. Your position, active fires and partial scorch damage reset on reload. Select **Rebuild district** on the map or press **R** to restore the structures and replay their objectives while keeping earned rewards. **Foundry** returns to the selected contract.
 
-The street furniture, roads and distant port skyline are scenery. Structural failure uses a support and adjacency simulation, with animated debris and walkable rubble. To force compatibility mode in free roam use `/?mode=district&renderer=webgl`.
+The street furniture, roads and distant port skyline are scenery. Legacy free roam retains its earlier support and adjacency simulation, animated debris and walkable rubble. To force compatibility mode there use `/?mode=roam&renderer=webgl`.
 
 ## Models and rendering
 
@@ -122,4 +157,8 @@ npm run test:browser
 npm run test:browser -- --gpu
 ```
 
-The browser tests cover contracts, cutaway inspection, movement, upgrades, district navigation and collapse, sandbox editing and weather, saved progress, and recovery from a blank frame.
+The browser tests cover a seeded four-job run, contracts, cutaway inspection, movement, upgrades, district navigation and collapse, sandbox editing and weather, saved progress, and recovery from a blank frame.
+
+Run `npm run playtest` for the headless balance sweep or append `-- --quick` for a small sample. The bots approximate movement and aiming; they use the same job simulation and packed bounds as the game. See [PLAYTEST.md](PLAYTEST.md) for measurements, assumptions and tuning history. `node capture.js` takes production screenshots. `node capture.js --bench` accelerates the lead-in, then measures browser frame intervals at normal speed during a 1080p collapse.
+
+`npm run playtest -- --hunt` plays a separate bounty-focused `BOLT` route. `node capture.js --phone` drives a portrait pickup and extraction with emulated touch controls.

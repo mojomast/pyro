@@ -73,6 +73,15 @@
 .job-clock svg+svg,.job-urgent svg:first-child{display:none}
 .job-clock.job-urgent{color:#ff7050;background:#420e08f2}
 .job-urgent svg+svg{display:block}
+.job-alarm{box-shadow:inset 0 0 75px #ff2b0080;border-top:4px solid #ff5429}
+.job-alarm .job-goal,.job-alarm .job-clock.job-urgent{background:#a2270a;color:white}
+.job-alarm .job-clock strong{font-size:clamp(25px,4vw,52px)}
+#job-pickup{
+  position:fixed;pointer-events:none;transform:translate(-50%,-50%);white-space:nowrap;
+  color:#ffd56e;background:#120d08d9;padding:4px 8px;border-radius:3px;
+  font:700 13px/1.1 var(--title);text-transform:uppercase;letter-spacing:.6px
+}
+#job-pickup[data-open=true]{color:#140c02;background:#ffc54c}
 
 /* Keep controls in the space below the walk sticks. */
 .job-bottom{margin-top:auto;position:relative;min-height:var(--slot);gap:9px}

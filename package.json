@@ -7,7 +7,8 @@
     "build": "vite build",
     "preview": "vite preview",
     "test": "node --test game.test.js models.test.js district-sim.test.js sandbox-sim.test.js job-sim.test.js",
-    "test:browser": "node browser.test.js"
+    "test:browser": "node browser.test.js",
+    "playtest": "node playtest.js"
   },
   "dependencies": {
     "@fontsource/barlow": "6.0.1",

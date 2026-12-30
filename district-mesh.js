@@ -157,9 +157,11 @@ export async function buildBlocks(scene,sites){
   }
   function update(p,fall){
     const {pos,damage,start,end}=p
-    if(p.lastHeat!==p.heat||p.lastBurn!==p.consumed){
-      for(let j=start;j<end;j++)damage.setXY(j,p.heat,p.consumed)
-      damage.needsUpdate=true;p.lastHeat=p.heat;p.lastBurn=p.consumed
+    // Charred panels retain structural heat after the surface flame goes out.
+    const heat=p.charred?p.heat*.065:p.heat
+    if(p.lastHeat!==heat||p.lastBurn!==p.consumed){
+      for(let j=start;j<end;j++)damage.setXY(j,heat,p.consumed)
+      damage.needsUpdate=true;p.lastHeat=heat;p.lastBurn=p.consumed
     }
     if(fall===undefined)return
     const t=Math.min(1,fall)

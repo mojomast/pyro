@@ -35,6 +35,7 @@ export async function createDisplay(canvas){
   async function init(){
     const current=new T.WebGPURenderer({
       canvas,alpha:false,forceWebGL:safe,antialias:!safe,
+      powerPreference:matchMedia('(pointer: coarse)').matches?'default':'high-performance',
       outputBufferType:safe?T.UnsignedByteType:T.HalfFloatType
     })
     renderer=current

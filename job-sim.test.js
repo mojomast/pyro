@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {jobModel} from './job-model.js'
 import {plan,offers,seedName} from './run.js'
-import {createJob} from './job-sim.js'
+import {createJob,bountyValue} from './job-sim.js'
 
 const site={name:'Central market',style:'market',x:30,z:17,yaw:Math.PI}
 const source=jobModel(site)
@@ -27,6 +27,23 @@ test('A share link reproduces four different sites, weather, cargo and non-repea
       build.push(choices[0].id)
     }
   }
+})
+
+test('Cargo and side-room boxes spawn clear of solid assemblies in all six venues',()=>{
+  const checked=new Set()
+  for(const o of [...plan('BOLT'),...plan('B')]){
+    const {parts}=createJob(jobModel(o.site),o.site,o)
+    checked.add(o.site.style)
+    assert.equal(parts.filter(p=>p.role==='safe').length,5)
+    for(const a of parts.filter(p=>p.extra)){
+      for(const b of parts){
+        if(b.id>=a.id||b.role==='detail')continue
+        const separated=['X','Y','Z'].some(axis=>a['min'+axis]>=b['max'+axis]||b['min'+axis]>=a['max'+axis])
+        assert.ok(separated,`${o.site.name}: ${a.name} overlaps ${b.name}`)
+      }
+    }
+  }
+  assert.equal(checked.size,6)
 })
 
 test('Steam opens hot locks and salvage recovers water only on collection',()=>{
@@ -139,6 +156,48 @@ test('Three prep cuts weaken distinct supports without running the clock',()=>{
   assert.equal(job.s.lost,0)
 })
 
+test('Firebrand turns a cold launch into a travelling ignition source',()=>{
+  for(const build of [[],['brand']]){
+    const job=createJob(source,site,{build})
+    const crate=job.parts.find(p=>p.role==='fuel')
+    approach(job,crate)
+    assert.ok(job.act('hammer',crate,0,0,1,1))
+    assert.equal(crate.loose,true)
+    assert.equal(crate.burning,build.length>0)
+    assert.equal(job.playing(),build.length>0)
+  }
+})
+
+test('A kicked short-fuse tank can still be quenched before detonation',()=>{
+  const job=createJob(source,site,{build:['fuse']})
+  const tank=job.parts.find(p=>p.extra&&p.role==='cell')
+  approach(job,tank)
+  assert.ok(job.act('kick',tank,0,0,1))
+  assert.ok(tank.vent>0)
+  assert.ok(job.act('water',tank))
+  assert.equal(tank.vent,0)
+  assert.ok(tank.wet)
+  assert.ok(seen(job,'steam',tank)&&!seen(job,'blast',tank))
+})
+
+test('Heat rewards switching methods, expires after inactivity and cannot be farmed by relighting one part',()=>{
+  const job=market(),post=supports(job)[0]
+  approach(job,post)
+  job.act('torch',post,1)
+  const started=job.s.heat
+  job.act('water',post)
+  assert.ok(job.events.some(e=>e.type==='break'&&e.kind==='glass'&&e.verb==='water'))
+  assert.ok(job.s.heat-started>.3)
+  const start=job.s.score
+  Object.assign(job.player,job.start)
+  job.step(11)
+  assert.equal(job.s.heat,1)
+  approach(job,post)
+  job.act('torch',post,1)
+  assert.ok(post.burning)
+  assert.equal(job.s.score,start)
+})
+
 test('Fire spreads without further input and staying next to it can kill the player',()=>{
   const job=market(),post=supports(job).find(p=>p.z>site.z)
   approach(job,post)
@@ -224,6 +283,60 @@ test('Missing extraction ends a run even when the only fire was extinguished',()
   assert.equal(job.s.phase,'caught')
   assert.equal(job.s.seconds,0)
   assert.ok(job.s.life>0&&!job.escape())
+})
+
+test('The starting tank alone cannot cash out; an actual pickup unlocks the exit',()=>{
+  const job=market()
+  job.act('torch',job.parts.find(p=>p.extra&&p.role==='cell'),.6)
+  job.step(2)
+  assert.ok(job.s.score>0&&job.s.outside)
+  assert.ok(!job.s.eligible&&!job.escape())
+  const box=job.parts.find(p=>p.role==='safe')
+  approach(job,box)
+  job.act('torch',box,1)
+  job.act('water',box)
+  job.step(.1)
+  assert.ok(job.s.eligible&&job.s.loot===1&&!job.escape())
+  Object.assign(job.player,job.start)
+  assert.ok(job.escape())
+  assert.equal(job.s.bank,job.s.score)
+})
+
+test('Standing at spawn through a full collapse cannot unlock extraction',()=>{
+  const job=createJob(source,site,plan('B')[0])
+  const tank=job.parts.find(p=>p.extra&&p.role==='cell')
+  job.act('torch',tank,.6)
+  until(job,()=>job.s.lost>=5,140)
+  job.step(.1)
+  assert.ok(job.s.outside&&!job.s.eligible&&!job.escape())
+  job.step(11)
+  assert.equal(job.s.phase,'caught')
+  assert.equal(job.s.bank,Math.round(job.s.score*.12))
+})
+
+test('A controlled opening preserves the market for four bounty raises and a jackpot',()=>{
+  const options=plan('BOLT')[0],job=createJob(source,site,options)
+  const box=job.parts.find(p=>p.role==='safe')
+  approach(job,box)
+  job.act('torch',box,1)
+  job.act('water',box)
+  job.step(1) // let the steam-launched sandbag and crate hit the ground
+  assert.equal(job.s.loot,1)
+  const bank=job.s.score
+  Object.assign(job.player,job.start)
+  for(let tier=1;tier<=4;tier++){
+    job.step(30)
+    assert.equal(bountyValue(job.s),450+tier*1000)
+    assert.equal(job.s.score,bank)
+    assert.ok(!job.s.jackpot)
+  }
+  const mark=job.parts[job.s.mark]
+  approach(job,mark)
+  assert.ok(job.act('cutter',mark,1))
+  assert.equal(job.events.find(e=>e.type==='bounty').bonus,4450)
+  assert.ok(job.s.jackpot&&job.s.score>bank+4450)
+  Object.assign(job.player,job.start)
+  assert.ok(job.escape())
 })
 
 test('Five failed supports trigger a warning; extracting outside banks the score',()=>{

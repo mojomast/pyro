@@ -13,7 +13,8 @@ export const sites=[
 // Swept, axis-separated movement lets the player slide through openings even
 // at low frame rates. Dead assemblies stop blocking movement immediately.
 export function collision(parts,scenery){
-  const obstacles=[...scenery,...parts.filter(p=>p.role!=='detail'&&p.minY<1.82&&p.maxY>.17)]
+  const obstacles=[...scenery,...parts.filter(p=>p.role!=='detail'&&p.minY<1.82&&p.maxY>.17&&
+    !(p.extra&&['sand','fuel'].includes(p.role)))]
   const radius=.32
   return {move(pos,dx,dz){
     let x=T.MathUtils.clamp(pos.x+dx,-50,50),z=T.MathUtils.clamp(pos.z+dz,-40,40)

@@ -377,6 +377,14 @@ export function createEffects(scene) {
     for(let i=count(dt*amount*9);i>0;i--)
       puff(pos,steam?mist:dust,steam?'steam':'wood',random(.47,.95),false)
   }
+  function dustWave(center,amount){
+    for(let i=0;i<amount;i++){
+      const angle=i*2.4,dx=Math.cos(angle),dz=Math.sin(angle)
+      const p=puff(center,dust,'dust',random(1.1,2.5),false)
+      p.pos.set(center.x+dx*random(2,6),.18,center.z+dz*random(2,5))
+      p.v.set(dx*9,random(.3,1.5),dz*9)
+    }
+  }
   function work(pos,tool,kind,dt){
     if(tool.hot)fire(pos,.33,tool.color,'metal')
     if(kind==='metal'&&tool.mode!=='heat'){
@@ -434,6 +442,7 @@ export function createEffects(scene) {
     const lit = (1 - age) ** 5 * (blast ? 0.48 : 0.35)
     tint.copy(p.color).multiplyScalar(lit).addScalar(soot)
     if(kind==='steam')tint.copy(mist).multiplyScalar(.64)
+    if(kind==='dust')tint.copy(dust).multiplyScalar(.86)
     if (kind === 'glass' || kind === 'paper') tint.addScalar(0.058)
     haze.add(pos.x, pos.y, pos.z, width, width * 1.08, p.spin * (0.15 + age * 0.57),
       seed, tint, opacity * (kind === 'rubber' ? 0.96 : 0.72))
@@ -583,5 +592,5 @@ export function createEffects(scene) {
     update(0, 0)
   }
 
-  return { update, fire, burst, clear, vapor, work }
+  return { update, fire, burst, clear, vapor, dustWave, work }
 }
