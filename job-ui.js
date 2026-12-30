@@ -1,8 +1,10 @@
 import './job.css'
 import {art} from './arsenal.js'
 import {
-  ArrowRight, Boxes, BriefcaseBusiness, Cross, Flame, Footprints, LogOut,
-  Monitor, Pause, Play, RotateCcw, Timer, TriangleAlert, Vibrate, Volume2, Warehouse, Wind
+  Activity, ArrowRight, Bomb, Boxes, BriefcaseBusiness, ChevronDown, Cross, Dices, Droplets,
+  Flame, Footprints, Gauge, HeartPulse, Keyboard, LogOut, Magnet, Monitor, Music,
+  Pause, Play, RotateCcw, Scissors, Share2, Shield, Timer,
+  TriangleAlert, Vibrate, Volume2, Warehouse, Wind, Zap
 } from 'lucide'
 
 const tools=[
@@ -22,6 +24,22 @@ function icon(paths){
 }
 const action=(cmd,svg,label,key='')=>`<button data-cmd="${cmd}">${icon(svg)}${label}${key?`<kbd>${key}</kbd>`:''}</button>`
 const preference=(cmd,svg,label)=>`<button data-cmd="${cmd}">${icon(svg)}${label}<b data-field="${cmd}"></b></button>`
+const upgradeIcons=new Map([
+  ['brand',Flame],['boiler',Wind],['aftershock',Activity],['shears',Scissors],['salvage',Droplets],
+  ['boot',Footprints],['fuse',Bomb],['siphon',HeartPulse],['catch',Magnet]
+])
+function upgrade({id,name,description},index,pick){
+  const el=document.createElement(pick?'button':'div')
+  const symbol=upgradeIcons.get(id)??[Zap,Shield,Gauge][index]
+  el.innerHTML=`${icon(symbol)}<span><b></b><small></small></span>${pick?icon(ArrowRight):''}`
+  el.querySelector('b').textContent=name
+  el.querySelector('small').textContent=description
+  if(pick){
+    el.dataset.cmd='pick'
+    el.value=id
+  }
+  return el
+}
 
 export function jobUI(command){
   const root=document.createElement('div')
@@ -30,7 +48,7 @@ export function jobUI(command){
   root.innerHTML=`
     <div class="job-hud">
       <div class="job-top">
-        <div class="job-location"><span data-field="site"></span></div>
+        <div class="job-location"><span><b data-field="job"></b><span data-field="site"></span></span></div>
         <div class="job-run">
           <div><strong data-field="score"></strong> PTS</div>
           <div>${icon(Flame)} Heat <b data-field="heat"></b><span>Chain <b data-field="chain"></b></span></div>
@@ -61,41 +79,75 @@ export function jobUI(command){
       <div class="job-toast" role="status"></div>
     </div>
     <dialog class="job-panel" aria-labelledby="job-title">
-      <div class="job-stamp"><span data-field="location"></span></div>
+      <div class="job-stamp"><span data-field="location"></span><b data-field="stage"></b></div>
       <h2 id="job-title" data-field="title"></h2>
-      <div class="job-pause">
-        <div>
+      <div class="job-content">
+        <div class="job-pause">
           <div class="job-actions">${action('resume',Play,'Resume','Esc')}${action('retry',RotateCcw,'Retry','R')}</div>
           <h3>Preferences</h3>
           <div class="job-options">
             ${preference('mute',Volume2,'Sound')}
+            ${preference('music',Music,'Music')}
             ${preference('shake',Vibrate,'Camera shake')}
             ${preference('quality',Monitor,'Quality')}
           </div>
+          <details class="job-help">
+            <summary>${icon(Keyboard)} Controls & tips ${icon(ChevronDown)}</summary>
+            <div class="job-keys">${bindings.map(([key,label])=>`<span><kbd>${key}</kbd>${label}</span>`).join('')}</div>
+            <p class="job-touch">Use the sticks to move and look. Hold the scene to work.</p>
+            <h3>Bring down 5 supports</h3>
+            <p>You get 3 prep cuts before ignition.</p>
+            ${tools.map(([name,,hint],i)=>`<div class="job-tip">${images[i]}<span><b>${name}</b> ${hint}</span></div>`).join('')}
+            <p>After ignition, step outside and press <b>E</b> or tap <b>Extract</b>.</p>
+          </details>
           <h3>Leave job</h3>
           <div class="job-links">${action('foundry',Warehouse,'Warm-ups')}${action('sandbox',Boxes,'Sandbox')}</div>
           <small data-field="details"></small>
         </div>
-        <div class="job-help">
-          <h3>Controls</h3>
-          <div class="job-keys">${bindings.map(([key,label])=>`<span><kbd>${key}</kbd>${label}</span>`).join('')}</div>
-          <p class="job-touch">Use the sticks to move and look. Hold the scene to work.</p>
-          <h3>Bring down 5 supports</h3>
-          <p>You get 3 prep cuts before ignition.</p>
-          ${tools.map(([name,,hint],i)=>`<div class="job-tip">${images[i]}<span><b>${name}</b> ${hint}</span></div>`).join('')}
-          <p>After ignition, step outside and press <b>E</b> or tap <b>Extract</b>.</p>
+        <div class="job-result">
+          <p data-field="reason"></p>
+          <div class="job-receipt">
+            <div class="job-payoff"><strong data-field="bank"></strong><span data-field="rate"></span></div>
+            <div class="job-stats">
+              <span>Score<b data-field="points"></b></span>
+              <span>Best chain<b data-field="best"></b></span>
+              <span>Supports<b data-field="lost"></b></span>
+              <span>Loot<b data-field="collected"></b></span>
+            </div>
+          </div>
         </div>
-      </div>
-      <div class="job-result">
-        <p data-field="reason"></p>
-        <div class="job-payoff"><strong data-field="bank"></strong> Banked</div>
-        <div class="job-stats">
-          <span>Score<b data-field="points"></b></span>
-          <span>Best chain<b data-field="best"></b></span>
-          <span>Supports<b data-field="lost"></b></span>
-          <span>Loot<b data-field="collected"></b></span>
+        <div class="job-sheet">
+          <div class="job-stats job-totals">
+            <span>Run total<b data-field="totalBank"></b></span>
+            <span>Best run<b data-field="record"></b></span>
+            <span>Best job<b data-field="splitBest"></b></span>
+          </div>
+          <div class="job-brief">
+            <p data-field="hook"></p>
+            <p><b>Twist</b> <span data-field="twist"></span></p>
+            <p><b>Weather</b> <span data-field="weather"></span></p>
+            <h3>Build</h3>
+            <div class="job-build"></div>
+          </div>
+          <div class="job-seeds">
+            <div class="job-share"><span>Seed <b data-field="seed"></b></span>${action('share',Share2,'Share')}</div>
+            <p class="job-feedback" role="status"></p>
+            <form class="job-seed-form">
+              <input name="seed" autocomplete="off" autocapitalize="off" spellcheck="false" required
+                aria-label="Run seed" placeholder="Enter a seed" maxlength="20" pattern="[a-zA-Z0-9\\-]+" title="Use letters, numbers or hyphens">
+              <button type="submit" data-cmd="seed">Start seed ${icon(ArrowRight)}</button>
+            </form>
+            <div class="job-replay">${action('same',RotateCcw,'Same run')}${action('new',Dices,'New run')}</div>
+          </div>
         </div>
-        <div class="job-actions">${action('retry',RotateCcw,'Replay','R')}${action('next',ArrowRight,'Next job')}</div>
+        <div class="job-draft">
+          <h3 data-field="choose"></h3>
+          <div class="job-choices"></div>
+        </div>
+        <div class="job-retry">
+          ${action('retry',RotateCcw,'Retry job','R')}
+          <p>Retry replaces this job’s score.</p>
+        </div>
       </div>
     </dialog>`
   const $=selector=>root.querySelector(selector)
@@ -103,6 +155,7 @@ export function jobUI(command){
   const hud=$('.job-hud'),dialog=$('dialog'),pause=$('.job-pause'),result=$('.job-result')
   const belt=[...root.querySelectorAll('[data-tool]')],vitals=$('.job-vitals'),supports=$('.job-supports')
   const clock=$('.job-clock'),prep=$('.job-prep'),exit=$('[data-cmd=exit]'),notice=$('.job-toast')
+  const seedForm=$('.job-seed-form'),feedback=$('.job-feedback')
   exit.hidden=true
   const brand=document.querySelector('#hud .brand')
   if(brand){
@@ -113,10 +166,18 @@ export function jobUI(command){
   root.addEventListener('click',e=>{
     const button=e.target.closest('button')
     if(!button)return
-    if(e.detail)button.blur()
     const {cmd,tool}=button.dataset
+    // The share handler anchors its confirmation to the active button.
+    if(cmd==='share')button.focus({preventScroll:true})
+    else if(e.detail)button.blur()
     if(cmd==='tool')command(cmd,Number(tool))
-    else command(cmd)
+    else if(cmd==='pick')command('pick',button.value)
+    else if(cmd==='same')command('seed',fields.seed.textContent)
+    else if(cmd!=='seed')command(cmd)
+  })
+  seedForm.addEventListener('submit',e=>{
+    e.preventDefault()
+    command('seed',seedForm.elements.seed.value)
   })
   // The game owns Escape, including pointer lock and pause state.
   dialog.addEventListener('cancel',e=>e.preventDefault())
@@ -133,14 +194,16 @@ export function jobUI(command){
   }
   function preferences(s){
     text('mute',s.muted?'Off':'On')
+    text('music',s.music?'On':'Off')
     text('shake',s.shake?'On':'Off')
     text('quality',['Performance','Balanced','High'][s.quality])
-    text('details',`${s.backend}  /  Seed ${s.seed}`)
+    text('details',s.backend)
   }
   function update(s){
     const warning=s.phase==='warning',live=warning||s.phase==='live'
     if(dialog.open&&!pause.hidden)preferences(s)
     text('site',s.site)
+    text('job',`Job ${s.job}/${s.total}`)
     text('goal',s.goal)
     text('score',points.format(s.score))
     text('heat','×'+s.heat.toFixed(1))
@@ -171,10 +234,15 @@ export function jobUI(command){
   }
   let timer
   function toast(message){
-    notice.textContent=message
-    notice.classList.add('job-show')
     clearTimeout(timer)
-    timer=setTimeout(()=>notice.classList.remove('job-show'),2100)
+    if(dialog.open){
+      feedback.textContent=message
+      timer=setTimeout(()=>feedback.textContent='',3200)
+    }else{
+      notice.textContent=message
+      notice.classList.add('job-show')
+      timer=setTimeout(()=>notice.classList.remove('job-show'),2100)
+    }
   }
   function panel(view,s){
     if(!view){
@@ -182,29 +250,57 @@ export function jobUI(command){
       hud.hidden=false
       return
     }
-    const paused=view==='pause',escaped=s.phase==='escaped'
-    const changed=!dialog.open||pause.hidden===paused
+    const paused=view==='pause',escaped=s.phase==='escaped',final=!paused&&s.job>=s.total
+    const mode=paused?'pause':final?'final':'draft'
+    const changed=!dialog.open||dialog.dataset.mode!==mode||fields.seed.textContent!==s.seed
+    dialog.dataset.mode=mode
     pause.hidden=!paused
     result.hidden=paused
+    $('.job-brief').hidden=!paused
+    $('.job-seeds').hidden=mode==='draft'
+    $('[data-cmd=same]').hidden=!final
+    $('.job-draft').hidden=mode!=='draft'
+    $('.job-retry').hidden=paused
     hud.hidden=true
     notice.classList.remove('job-show')
     text('location',s.site)
-    text('title',paused?'Paused':escaped?'Escaped':'Caught')
-    if(paused)preferences(s)
-    else{
-      text('reason',s.reason)
+    text('stage',`Job ${s.job}/${s.total}`)
+    text('seed',s.seed)
+    text('totalBank',points.format(s.totalBank))
+    text('record',points.format(s.record))
+    text('splitBest',points.format(s.splitBest))
+    if(paused){
+      text('title','Paused')
+      preferences(s)
+      text('hook',s.hook)
+      text('twist',s.twist)
+      text('weather',s.weather)
+      const build=$('.job-build')
+      build.replaceChildren(...s.build.map((item,i)=>upgrade(item,i,false)))
+      if(!s.build.length)build.textContent='No upgrades yet'
+    }else{
+      const outcome=escaped?'Escaped':'Caught'
+      text('title',final?'Run complete':outcome)
+      text('reason',[final&&outcome,s.reason].filter(Boolean).join(' • '))
+      text('rate',escaped?'Banked':'12% banked')
       text('points',points.format(s.score))
       text('best',s.best)
       text('lost',s.lost)
       text('collected',`${s.loot}/${s.lootTotal}`)
       text('bank',points.format(s.bank))
-      $('[data-cmd=next]').hidden=!escaped||s.job>=s.total
+      if(!final){
+        text('choose',`Pick an upgrade to start job ${s.job+1}`)
+        $('.job-choices').replaceChildren(...s.choices.map((item,i)=>upgrade(item,i,true)))
+      }
     }
     if(changed){
+      seedForm.reset()
+      feedback.textContent=''
+      $('.job-help').open=false
       if(!dialog.open)dialog.showModal()
       dialog.scrollTop=0
-      const current=paused?pause:result
-      current.querySelector('button').focus({preventScroll:true})
+      const focus=paused?'resume':final?'share':'pick'
+      $(`[data-cmd=${focus}]`)?.focus({preventScroll:true})
     }
   }
   return {update,toast,panel}

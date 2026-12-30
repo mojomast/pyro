@@ -10,6 +10,7 @@ import {sites,collision} from './district-map.js'
 import {createJob,tools,reach} from './job-sim.js'
 import {jobProps} from './job-props.js'
 import {jobUI} from './job-ui.js'
+import {plan,offers,seedName,upgrades} from './run.js'
 import {tint} from './gear.js'
 import {TOOLS,debrisKind} from './workshop.js'
 
@@ -24,7 +25,7 @@ export async function playJobs(){
   document.body.append(cursor)
   cursor.style.pointerEvents='none'
   const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches
-  const settings={quality:matchMedia('(pointer: coarse)').matches?0:2,muted:false,shake:!reduced}
+  const settings={quality:matchMedia('(pointer: coarse)').matches?0:2,muted:false,shake:!reduced,music:true}
   try{Object.assign(settings,JSON.parse(localStorage.getItem('pyro.preferences')))}catch{}
   const sound=new Sound(),display=await createDisplay($('scene'))
   sound.mute(settings.muted)
@@ -49,6 +50,22 @@ export async function playJobs(){
   const aim=new T.Vector2(),ray=new T.Raycaster(),spot=new T.Vector3(),v=new T.Vector3()
   const action={charge:0,swing:0,kick:0,hurt:0}
   const floats=[],sparks=[]
+  const randomSeed=()=>Math.floor(Math.random()*36**6).toString(36).padStart(6,'0').toUpperCase()
+  let route=plan(seedName(new URL(location.href).searchParams.get('seed'))||randomSeed())
+  let stage=0,bank=0
+  const build=[]
+  let records={}
+  try{records=JSON.parse(localStorage.getItem('pyro.runs.v1'))||{}}catch{}
+  function tally(){
+    s.totalBank=bank+s.bank
+    const style=job.site.style
+    s.splitBest=records[style]=max(s.bank,Number(records[style])||0)
+    if(stage===3){
+      if(s.totalBank>(records.best||0))records.bestSeed=s.seed
+      s.record=records.best=max(s.totalBank,Number(records.best)||0)
+    }
+    try{localStorage.setItem('pyro.runs.v1',JSON.stringify(records))}catch{}
+  }
   let job,s,barriers,targets,dialog='',trigger=null,space=false,release=false,kick=false
   let shake=0,freeze=0,ending=0,slow=0,water=0,shadowAt=0,last=performance.now()
   const motion=()=>settings.shake&&!reduced
@@ -83,10 +100,13 @@ export async function playJobs(){
       const base=blocks.parts[p.index]
       blocks.pose(base);blocks.update({...base,heat:0,consumed:0})
     }
-    const index=3
-    job=createJob(blocks.parts.filter(p=>p.site===index),sites[index])
+    const options=route[stage],index=sites.indexOf(options.site)
+    job=createJob(blocks.parts.filter(p=>p.site===index),sites[index],{...options,build})
     s=job.s
-    Object.assign(s,settings,{backend:display.backend})
+    Object.assign(s,settings,{backend:display.backend,totalBank:bank,record:records.best||0,splitBest:records[job.site.style]||0,
+      choices:offers(s.seed,s.job,build),build:build.map(id=>upgrades.find(u=>u.id===id))})
+    scene.fog.density=s.weather==='Rain'?.021:.012
+    sun.intensity=s.weather==='Rain'?2.3:3.2
     props.reset(job)
     for(const p of job.parts)if(!p.extra)blocks.pose(p)
     targets=[...job.parts.filter(p=>!p.extra).map(p=>blocks.pickables[p.index]),...props.pickables]
@@ -98,13 +118,36 @@ export async function playJobs(){
     panel('')
     walk.spawn(job.start,job.site.yaw,-.19)
     sun.shadow.needsUpdate=true
+    if(stage)ui.toast(`${s.hook} • ${s.weather}`)
   }
   function command(cmd,value){
-    if(cmd==='retry'||cmd==='next')return restart()
+    if(cmd==='retry')return restart()
+    if(cmd==='pick'&&dialog==='result'&&stage<3&&s.choices.some(u=>u.id===value)){
+      build.push(value);bank+=s.bank;stage++
+      return restart()
+    }
+    if(cmd==='seed'||cmd==='new'){
+      route=plan(cmd==='seed'?seedName(value)||s.seed:randomSeed())
+      const url=new URL(location.href)
+      url.searchParams.set('seed',route[0].seed)
+      history.replaceState(null,'',url)
+      build.length=0;stage=bank=0
+      return restart()
+    }
+    if(cmd==='share'){
+      const url=new URL(location.href)
+      url.searchParams.set('seed',s.seed)
+      history.replaceState(null,'',url)
+      const done=()=>ui.toast('Run link copied')
+      if(navigator.clipboard)navigator.clipboard.writeText(url.href).then(done,()=>window.prompt('Copy run link',url.href))
+      else window.prompt('Copy run link',url.href)
+      return
+    }
     if(cmd==='resume')return panel('')
     if(cmd==='pause'&&!job.finished())return panel('pause')
-    if(['mute','shake','quality'].includes(cmd)){
+    if(['mute','shake','quality','music'].includes(cmd)){
       if(cmd==='mute')sound.mute(settings.muted=!settings.muted)
+      if(cmd==='music')settings.music=!settings.music
       if(cmd==='quality'){settings.quality=(settings.quality+1)%3;resize()}
       if(cmd==='shake')settings.shake=!settings.shake
       Object.assign(s,settings)
@@ -230,9 +273,10 @@ export async function playJobs(){
           walk.push(dx*k,dz*k);break
         }
         case 'loot':ui.toast(`Lockbox • ${s.loot} / ${s.lootTotal}`);break
-        case 'bounty':ui.toast('Marked hit • +450 × Heat');sound.job({type:'cash'});break
+        case 'bounty':ui.toast(`Marked hit • +${route[stage].twist===3?900:450} × Heat`);sound.job({type:'cash'});break
         case 'warning':ui.toast('Last chance • get out!');break
         case 'escape':case 'caught':
+          tally()
           stop();cursor.hidden=$('held').hidden=true
           break
         case 'collapse':
@@ -246,6 +290,14 @@ export async function playJobs(){
   function overlay(dt){
     const w=layer.width,h=layer.height
     ctx.clearRect(0,0,w,h)
+    if(s.weather==='Rain'&&(s.outside||s.lost>=5)){
+      ctx.strokeStyle='#b6deff57';ctx.lineWidth=1;ctx.beginPath()
+      for(let i=0;i<155;i++){
+        const x=((i*187.3+s.time*job.wind.x*210)%w+w)%w,y=(i*211+s.time*(690+17*(i%19)))%h
+        ctx.moveTo(x,y);ctx.lineTo(x+job.wind.x*3,y+13)
+      }
+      ctx.stroke()
+    }
     if(action.hurt||s.life<35){
       const grad=ctx.createRadialGradient(w/2,h/2,h*.2,w/2,h/2,w*.62)
       grad.addColorStop(0,'transparent');grad.addColorStop(1,`rgba(240,45,0,${max(.38,action.hurt)})`)
@@ -264,7 +316,7 @@ export async function playJobs(){
       if(v.z>0&&v.z<1&&y>120&&y<h-125){
         ctx.fillStyle='#0a0907d9';ctx.fillRect(x-36,y-30,72,23)
         ctx.fillStyle='#ffd45c';ctx.font='bold 15px "Barlow Condensed",sans-serif'
-        ctx.fillText(`+450  ${Math.ceil(s.expires-s.elapsed)}s`,x,y-13)
+        ctx.fillText(`+${route[stage].twist===3?900:450}  ${Math.ceil(s.expires-s.elapsed)}s`,x,y-13)
         ctx.beginPath();ctx.moveTo(x-7,y-5);ctx.lineTo(x+7,y-5);ctx.lineTo(x,y+2);ctx.fill()
       }
     }

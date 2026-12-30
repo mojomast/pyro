@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {jobModel} from './job-model.js'
+import {plan,offers,seedName} from './run.js'
 import {createJob} from './job-sim.js'
 
 const site={name:'Central market',style:'market',x:30,z:17,yaw:Math.PI}
@@ -9,6 +10,62 @@ const market=()=>createJob(source,site)
 const supports=job=>job.parts.filter(p=>p.role==='support')
 const approach=(job,p)=>Object.assign(job.player,{x:p.x,z:p.minZ-.5})
 const seen=(job,type,part)=>job.events.some(e=>e.type===type&&(!part||e.p===part))
+
+test('A share link reproduces four different sites, weather, cargo and non-repeating drafts',()=>{
+  assert.equal(seedName('  boLt <>' ),'BOLT')
+  assert.deepEqual(plan('bolt'),plan('BOLT'))
+  assert.notDeepEqual(plan('bolt')[0].layout,plan('B')[0].layout)
+  for(const seed of ['BOLT','NIGHT','B','1']){
+    const route=plan(seed),build=[]
+    assert.equal(new Set(route.map(o=>o.site)).size,4)
+    assert.equal(route.filter(o=>o.weather==='Rain').length,1)
+    assert.equal(new Set(route.map(o=>o.twist)).size,1)
+    for(const o of route.slice(0,3)){
+      const choices=offers(seed,o.job,build)
+      assert.equal(new Set(choices.map(u=>u.id)).size,3)
+      assert.ok(choices.every(u=>!build.includes(u.id)))
+      build.push(choices[0].id)
+    }
+  }
+})
+
+test('Steam opens hot locks and salvage recovers water only on collection',()=>{
+  const job=createJob(source,site,{build:['salvage','shears']})
+  const box=job.parts.find(p=>p.role==='safe')
+  const post=supports(job)[0]
+  approach(job,post)
+  job.act('cutter',post,1)
+  assert.equal(supports(job).filter(p=>p.cut===1).length,2)
+  approach(job,box)
+  job.act('torch',box,1)
+  job.act('water',box)
+  assert.equal(job.s.water,5)
+  assert.ok(box.cracked)
+  job.step(.05)
+  assert.equal(job.s.loot,1)
+  assert.equal(job.s.water,6)
+})
+
+test('Each packed frame can fail by chain reaction after setup, without hammering through posts',()=>{
+  const venues=new Map([...plan('BOLT'),...plan('B')].map(o=>[o.site.style,o]))
+  assert.equal(venues.size,6)
+  for(const o of venues.values()){
+    const job=createJob(jobModel(o.site),o.site,o)
+    for(const p of supports(job).slice(0,3)){
+      approach(job,p);job.act('cutter',p,1)
+    }
+    // Isolate propagation by giving all tanks the initial heat pulse.
+    for(const tank of job.parts.filter(p=>p.role==='cell')){
+      approach(job,tank);job.act('torch',tank,1)
+    }
+    Object.assign(job.player,job.start)
+    until(job,()=>job.s.lost>=5,160)
+    assert.ok(job.escape(),o.site.name)
+    job.step(.1)
+    assert.ok(job.s.collapsed&&job.parts.some(p=>p.rubble&&p.loose))
+    assert.ok(supports(job).every(p=>p.kind==='wood'||!p.burning))
+  }
+})
 
 function until(job,condition,seconds){
   for(let i=0;i<seconds*20&&!condition()&&!job.finished();i++)job.step(.05)

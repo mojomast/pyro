@@ -105,6 +105,26 @@ try{
   await page.keyboard.press('Escape')
   await page.waitForSelector('.job-pause:visible')
   assert.ok((await page.locator('[data-field=details]').textContent()).includes(gpu?'WebGPU':'WebGL 2'))
+  await page.fill('[name=seed]','BOLT')
+  await page.click('[data-cmd=seed]')
+  for(const [i,venue] of ['Central market','Administration','South storage','Motor works'].entries()){
+    await page.waitForFunction(name=>document.querySelector('[data-field=site]').textContent===name,venue)
+    await page.keyboard.down('Space')
+    await page.waitForFunction(()=>document.querySelector('[data-field=score]').textContent!=='0')
+    await page.keyboard.up('Space')
+    await page.keyboard.press('e')
+    await page.waitForSelector('.job-result:visible',{timeout:60000})
+    if(i<3){
+      const draft=page.locator('[data-cmd=pick]')
+      assert.equal(await draft.count(),3)
+      await draft.nth(i).click()
+      await page.waitForSelector('.job-prep:visible')
+    }
+  }
+  assert.equal(await page.locator('[data-field=title]').textContent(),'Run complete')
+  assert.ok(await page.evaluate(()=>JSON.parse(localStorage.getItem('pyro.runs.v1')).best>0))
+  await page.click('[data-cmd=same]')
+  await page.waitForSelector('.job-prep:visible')
   await page.goto(home+'?mode=roam')
   await ready()
   await page.click('[data-open=settings]')

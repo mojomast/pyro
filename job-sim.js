@@ -18,6 +18,8 @@ export function marketLayout(){
 
 export function createJob(source,site,options={}){
   const dir=site.yaw?-1:1
+  const mods=new Set(options.build),stage=options.job||1
+  const rain=options.weather==='Rain',style=site.style,twist=options.twist
   const player={x:site.x,y:1.55,z:site.z+dir*10.9}
   const start={...player},events=[],parts=source.map(p=>({...p}))
   for(const [role,u,v] of options.layout||marketLayout()){
@@ -32,7 +34,10 @@ export function createJob(source,site,options={}){
     life:100,seconds:150,lost:0,loot:0,lootTotal:safes.length,tool:0,charge:0,water:6,prep:3,
     wind:'East',goal:'',outside:true,reason:'',seed:'MARKET',time:0,elapsed:0,streak:0,
     collapsed:false,fire:0,byTool:{},warnings:0,peak:1,prepUsed:0}
-  const wind={x:1,z:0}
+  const wind=options.wind||{x:1,z:0}
+  Object.assign(s,{wind:options.windName||'East',seed:options.seed||'MARKET',job:stage,total:options.total||1,
+    weather:options.weather||'Dry',twist:options.twistName,hook:options.hook,water:twist===2?3:6,
+    seconds:150-5*(stage-1)})
   const links=parts.map(()=>[]),supports=[],lost=[0,0,0,0]
   for(const [i,p] of parts.entries()){
     Object.assign(p,{id:i,heat:0,consumed:0,wet:0,dead:false,loose:false,burning:false,cut:0,
@@ -67,8 +72,11 @@ export function createJob(source,site,options={}){
     s.peak=max(s.peak,s.heat)
     s.streak=5
     const bounty=p&&s.mark===p.id&&verb!=='spread'&&verb!=='collapse'
-    if(bounty){s.mark=null;emit('bounty',p)}
-    const amount=Math.round((base+(bounty?450:0))*s.heat)
+    if(bounty){
+      s.mark=null;emit('bounty',p)
+      if(mods.has('siphon')){s.life=min(100,s.life+24);s.water=min(6,s.water+2)}
+    }
+    const amount=Math.round((base+(bounty?(twist===3?900:450):0))*s.heat)
     s.score+=amount
     s.byTool[verb]=(s.byTool[verb]||0)+amount
     emit('chain',p,{amount,chain:s.chain,verb})
@@ -89,13 +97,13 @@ export function createJob(source,site,options={}){
   }
   function hurt(amount,reason,p){
     if(!playing()||amount<=0)return
-    s.life=max(0,s.life-amount)
+    s.life=max(0,s.life-amount*(1+.18*(stage-1)))
     if(s.time-lastHit>.45){emit('hurt',p,{reason});lastHit=s.time}
     if(!s.life)finish(false,reason)
   }
   function warn(){
     if(s.phase!=='live')return
-    s.phase='warning';s.seconds=min(s.seconds,10)
+    s.phase='warning';s.seconds=min(s.seconds,11-stage)
     emit('warning',null)
   }
   function launch(p,dx,dz,speed,up,verb){
@@ -130,8 +138,18 @@ export function createJob(source,site,options={}){
     emit('break',p,{hot:p.burning,verb})
     p.burning=false
     award(p,p.role==='support'?105:p.role==='objective'?125:14,verb)
+    if(style==='garage'&&p.role==='objective'&&p.heat>.5)pulse(p,false,verb)
+    if(style==='office'&&p.kind==='glass'&&playing()){
+      const rack=parts.find(q=>q.role==='objective'&&!q.dead)
+      if(rack){rack.heat=1;pulse(rack,true,verb);destroy(rack,verb)}
+    }
+    if(style==='storage'&&p.role==='objective'&&p.heat>.7){
+      for(const post of supports)if(post.zone===p.zone)crack(post,.32,verb)
+    }
     if(p.role!=='support')return
     s.lost++
+    if(twist===1&&s.phase==='live')s.seconds+=5
+    if(mods.has('aftershock'))s.protection=s.time+12
     if(++lost[p.zone]===2&&s.lost<5)drop(p.zone)
     else emit('groan',p)
     if(s.lost>=5)warn()
@@ -157,7 +175,7 @@ export function createJob(source,site,options={}){
     if(p.consumed>=1)destroy(p,verb)
   }
   function pulse(p,steam,verb){
-    const radius=steam?3.5:5.7
+    const radius=steam?3.5:mods.has('fuse')?6.8:5.7
     emit(steam?'steam':'blast',p)
     for(const q of parts){
       if(q===p||q.dead||q.rubble)continue
@@ -167,13 +185,13 @@ export function createJob(source,site,options={}){
       if(['prop','fuel','sand','cell'].includes(q.role)&&!q.loose)
         launch(q,dx/len,dz/len,11*power,4*power,verb)
       if(!steam)burn(q,1.9*power,verb)
-      const damage=q.role==='support'?(q.cut>=1?1.8:.43):q.role==='safe'?.42:1.25
+      const damage=q.role==='support'?(steam&&mods.has('boiler')?4:q.cut>=1?1.8:style==='service'?1.1:style==='garage'?.72:.43):q.role==='safe'?.42:1.25
       crack(q,power*damage*(steam?.82:1),q.cut>=1?'cutter':verb)
     }
     const d=hypot(player.x-p.x,player.z-p.z)
     if(d<radius){
       const power=1-d/radius
-      emit('push',p,{power:power*(steam?1.8:1)})
+      emit('push',p,{power:power*(steam?mods.has('boiler')?4:1.8:1)})
       if(!steam)hurt(38*power,'Too close to a tank',p)
     }
   }
@@ -186,7 +204,7 @@ export function createJob(source,site,options={}){
       emit('sand',p);destroy(p,verb);return
     }
     if(!q)return
-    if(p.burning||p.vent)burn(q,1.1,verb)
+    if(p.burning||p.vent||verb==='hammer'&&mods.has('brand'))burn(q,1.1,verb)
     const force=min(1.5,speed/10)
     if(p.role==='cell'&&p.vent) p.vent=min(.12,p.vent)
     if(q.role==='prop'&&!q.loose&&speed>6)
@@ -212,6 +230,9 @@ export function createJob(source,site,options={}){
         s.prep--;s.prepUsed++
         leanX+=Math.sign(p.x-site.x);leanZ+=Math.sign(p.z-site.z)
         p.consumed=max(.62,p.consumed)
+        if(mods.has('shears'))for(const other of supports)if(other.zone===p.zone&&!other.dead){
+          other.cut=1;other.consumed=max(.62,other.consumed)
+        }
         emit('cut',p)
         if(!p.scoredCut){p.scoredCut=true;award(p,155,'cutter')}
       }
@@ -235,13 +256,13 @@ export function createJob(source,site,options={}){
       emit(kick?'kick':'hit',p,{power})
       if(['cell','fuel','prop','sand'].includes(p.role)){
         launch(p,dirX,dirZ,6+12*power,1.4+power*3,verb)
-        if(p.role==='cell'&&power>.76)burn(p,1,verb)
+        if(p.role==='cell'&&(power>.76||kick&&mods.has('fuse'))||!kick&&mods.has('brand'))burn(p,1,verb)
       }else{
         if(p.role==='safe'&&s.phase==='case')return false
         const strength=p.role==='support'?.26:p.role==='safe'?.47:p.kind==='glass'?2:.94
         const value=(kick?.32:.16+power*1.15)*strength
         if(s.phase==='case'&&p.role==='support')return false
-        crack(p,value,p.cut>=1?'cutter':verb)
+        crack(p,kick&&mods.has('boot')&&p.consumed>.1?1:value,p.cut>=1?'cutter':verb)
       }
     }
     return true
@@ -280,9 +301,13 @@ export function createJob(source,site,options={}){
         }
         continue
       }
+      if(rain&&abs(p.z-site.z)>6&&!p.burning)p.wet=min(.55,p.wet+dt*.18)
+      if(style==='warehouse'&&p.role==='objective'&&p.heat>.6){
+        for(const [q,w] of links[p.id])if(q.role==='objective'||q.kind==='paper')scratch[q.id]+=.18*w
+      }
       if(p.vent>0){
         p.vent-=dt
-        if(!p.loose&&p.vent<.7)launch(p,0,-dir,9,3,p.origin)
+        if(!p.loose&&p.vent<.7)launch(p,0,(p.z-site.z)*dir<-5?dir:-dir,9,3,p.origin)
         if(p.vent<=0){destroy(p,p.origin);pulse(p,false,p.origin)}
       }
       if(!p.burning)continue
@@ -309,16 +334,24 @@ export function createJob(source,site,options={}){
         }else crack(p,dt/(post?91:mat.burn*5.2),p.cut>=1?'cutter':p.origin)
       }else if(scratch[p.id]>0){
         burn(p,dt*min(.105,scratch[p.id])*mat.catch,'spread')
-      }else if(!p.vent)p.heat=max(0,p.heat-dt*.055)
-      if(p.role==='safe'&&p.cracked&&distance(p,player)<1.95){
+      }else if(!p.vent)p.heat=max(0,p.heat-dt*(post&&mat.hard?.012:.055))
+      // Hot metal and concrete lose load capacity without ever igniting.
+      // A failed corner transfers load to the other heated posts.
+      if(post&&mat.hard&&p.heat>.34&&playing())
+        crack(p,dt*p.heat*(1+.12*s.lost)/(p.kind==='metal'?36:43),p.cut===1?'cutter':'spread')
+      if(p.role==='safe'&&p.cracked&&playing()&&distance(p,player)<(mods.has('catch')?5:1.95)){
         p.dead=true;physics.remove(p);s.loot++
+        if(mods.has('salvage')){
+          s.water=6
+          for(const q of parts)if(distance(q,player)<2.6){q.heat=0;q.burning=false;q.wet=1}
+        }
         award(p,p.value,p.origin);emit('loot',p)
       }
     }
     if(!playing())return
     s.elapsed+=dt
     s.seconds=max(0,s.seconds-dt)
-    s.streak=max(0,s.streak-dt)
+    s.streak=max(0,s.streak-dt,(s.protection||0)-s.time)
     if(!s.streak){s.heat=max(1,s.heat-dt*1.35);s.chain=0}
     if(s.elapsed>=nextPulse){
       nextPulse+=5
@@ -326,7 +359,7 @@ export function createJob(source,site,options={}){
       const target=parts.find(p=>p.burning&&!p.loose&&!p.dead)
       if(target){
         const downwind=parts.find(p=>!p.dead&&!p.charred&&!p.burning&&!p.loose&&!MATERIALS[p.kind].hard&&
-          (p.x-target.x)*wind.x+(p.z-target.z)*wind.z>1&&gap(target,p)<6)
+          (p.x-target.x)*wind.x+(p.z-target.z)*wind.z>1&&gap(target,p)<(twist===0?12:6))
         const landing=downwind??links[target.id].find(([q])=>!q.dead&&!q.burning&&!q.loose&&!MATERIALS[q.kind].hard)?.[0]
         if(landing){burn(landing,.55,'spread');emit('ember',target,{to:landing})}
       }

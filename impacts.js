@@ -43,7 +43,9 @@ export function impacts(parts,contact){
     b.angularVelocity.set(z*.46,(x-z)*.22,-x*.46)
   }
   function step(dt){
-    if(!moving.size)return
+    let active=false
+    for(const p of moving)if(p.body.sleepState!==Body.SLEEPING){active=true;break}
+    if(!active)return
     world.step(1/60,dt,10)
     for(const p of moving){
       const b=p.body

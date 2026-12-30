@@ -11,3 +11,9 @@ Baseline supplied by the player: a three-second torch clears five of ten turntab
 * The first collapse screenshot showed an almost empty lot: every roof section had burned away. Kept a charred canopy to fall with the posts and moved the payoff camera out from behind a lamp. The large pieces use rigid boxes and can knock other objects loose. Small sparks, chips and dust are cosmetic.
 
 Browser checks use Playwright input and screenshots. Accelerated sessions change the frame clock during waiting periods; they do not change job state or award points. Phone checks use emulation.
+
+## Four-job run
+
+* Played seed `BOLT` in production Chromium: Central market → Administration → South storage → Motor works. Drafted after each of the first three jobs. The final score was 23,677 with no boxes. This was a deliberate test of going straight back out: the entrance tank opened too many boxes in later buildings, and it was too easy to finish four jobs in under a minute. The BOLT route is now covered by the browser suite.
+* The original rear tanks flew away from the building. Turning their exhaust around made the back entrance a second viable source of chain reactions. A headless propagation fixture now ignites every tank at once after three cuts and checks for five post failures on all six packed models. This is an isolation test, not a walking route.
+* Rechecked the revised market fall in a 1,920 × 1,080 browser. Charred panels were visible mid-flight. The first high-quality test on the Intel UHD integrated adapter reported 26.6 fps including screenshots and concurrent browser testing, so it is not a clean benchmark.
