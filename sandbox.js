@@ -147,7 +147,7 @@ export async function playSandbox(){
         }catch{ui.toast('This experiment could not be loaded.')}
         break
       }
-      case 'district':case 'foundry':{
+      case 'district':case 'foundry':case 'heavy':case 'roam':{
         const url=new URL(location.href)
         url.searchParams.set('mode',cmd)
         location.assign(url)

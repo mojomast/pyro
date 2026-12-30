@@ -31,11 +31,16 @@ Use a browser with hardware acceleration enabled. The game uses WebGPU when avai
 
 ## Ironworks run
 
+Click **Play** or press **Enter**. Mouse look starts with the first job, and the crosshair points at the red tank. **Esc** pauses and releases the mouse. Use **Resume** to capture it again. Turn **Mouse look** off on the opening screen or in Pause for free cursor aiming. This preference also applies to Free roam and first-person Foundry. If your browser blocks capture, use right-drag or the arrow keys and press **L** to try again.
+
+**First escape:** hold the torch on the red tank and stand back. Go inside, switch to the hammer and land two fully charged swings on a gold box. Approach the open box to collect. Follow the teal arrow out and press **E**. Choose an upgrade to start the next job. Press **H** for controls and tool tips, or open Pause on touchscreens. The opening screen, Pause and job results all link to the other modes. Switching modes ends the current run.
+
 Start in Central market. Take as long as you like to scout, kick crates and notch three striped supports. Your first torch use, winch grab or ignition starts the clock. Hit the red tank with a charged swing for a different opening. Use either door, or break your own exit.
 
 | Input | Action |
 | --- | --- |
-| WASD / Shift | Walk / sprint. Right-drag or use arrows to look. L locks the mouse. Esc releases it. |
+| WASD / Shift | Walk / sprint. Move the mouse to look. |
+| 1–5 / Mouse wheel | Select a tool / cycle through the belt. |
 | Left mouse / Space | Work at the reticle. On a touchscreen use the two sticks and press the scene. |
 | 1 · Torch | Start fires. Aim through a burning part to steer heat into its neighbors. |
 | 2 · Hammer | Hold until the reticle ring turns gold, then release. Hit the middle for a straight launch or clip an edge to add spin. |
@@ -66,7 +71,7 @@ The simulation in `job-sim.js` runs independently of Three.js. `impacts.js` step
 
 ## Heavy Works
 
-Press **Esc → Heavy Works** or open `/?mode=heavy&seed=BOLT`. Two demolition jobs share a seed and one upgrade draft. Records use `pyro.heavy.v1`. Choose **Switch to Ironworks** in Pause for the original four-job run.
+Choose **Heavy Works** on the opening screen or open `/?mode=heavy&seed=BOLT`. Two demolition jobs share a seed and one upgrade draft. Records use `pyro.heavy.v1`. Choose **Ironworks** under Other modes for the original four-job run.
 
 ![Rail viaduct with the magnetic winch engaged](heavy-bridge-pull.png)
 
@@ -138,7 +143,7 @@ Open `/?mode=roam` to revisit old wreckage and the original equipment progressio
 | South storage | Burn eight lots of cargo. |
 | Service bay | Scrap both empty red tanks outside. |
 
-- Move with WASD, sprint with Shift, and use right-drag or arrow keys to look. **L** locks the mouse for centered aiming; Esc releases it. Hold the primary button or Space to work. On touchscreens, use the two sticks and press directly on a nearby part.
+- Click in the scene or move with WASD to start mouse look. Sprint with Shift. Hold the primary button or Space to work. Esc pauses and releases the mouse. On touchscreens, use the two sticks and press directly on a nearby part.
 - **M** or the minimap opens the district map. Select a site to pin its waypoint. By default, the HUD follows the nearest unfinished site. The orange marker guides you to equipment first, then supports. You can always work on another site.
 - Every site also pays for demolition. Losing both supports in a quadrant drops that section. Five failed supports bring down the building. Ground-level targets can survive in the rubble. Sustained fires can send embers to exposed combustible parts nearby.
 - Tools, gear, XP, shards, skills and embers are shared with the foundry. Completing all 12 objectives earns an extra three shards.

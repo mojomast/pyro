@@ -123,6 +123,11 @@ async function capture(stage){
 try{
   await page.goto(server.resolvedUrls.local[0]+'?mode=heavy&seed=BOLT')
   await page.waitForSelector('#loading',{state:'hidden',timeout:20000})
+  if(phone)await page.tap('[data-cmd=play]')
+  else{
+    await page.click('[data-cmd=mouseLook]')
+    await page.click('[data-cmd=play]')
+  }
   if(bench){
     await press('Escape')
     await page.waitForSelector('.job-pause:visible')

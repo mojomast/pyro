@@ -36,6 +36,11 @@ try{
   })
   await page.goto(server.resolvedUrls.local[0]+'?seed=B')
   await page.waitForSelector('#loading',{state:'hidden',timeout:15000})
+  if(phone)await page.tap('[data-cmd=play]')
+  else{
+    await page.click('[data-cmd=mouseLook]')
+    await page.click('[data-cmd=play]')
+  }
   const snap=name=>page.screenshot({path:`market-${bench?'bench-':phone?'phone-':''}${name}.png`})
   const touch=phone&&await page.context().newCDPSession(page)
   const press=(x,y)=>touch.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y}]})

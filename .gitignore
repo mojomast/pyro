@@ -15,6 +15,7 @@ __pycache__/
 !/heavy-refinery.png
 !/heavy-refinery-wreck.png
 !/heavy-phone-bridge.png
+!/briefing.png
 models/raw-*.glb
 .env
 .env.local

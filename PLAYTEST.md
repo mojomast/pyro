@@ -135,3 +135,13 @@ Water held the largest share at 41% of expert gross. The most common upgrade, Sh
 | Rail viaduct, two posts | 140 | 60.0 | 16.7 ms |
 | Twin boilers, two posts | 140 | 58.7 | 16.8 ms |
 | Central market, full collapse | 170 | 60.0 | 16.7 ms |
+
+## Mouse look and first escape
+
+![Ironworks opening instructions and mode picker](briefing.png)
+
+* **First job:** In production Chromium at 1280 × 720 on `BOLT`, I pressed Enter, lit the tank, moved inside and aimed the hammer with the captured mouse. The blast had already damaged the box. The first charged hit opened it, and walking close enough collected the gold. I followed the teal arrow back, extracted with 5,016 points and chose an upgrade. The pointer was free for the draft and captured again at Administration, where the crosshair was already on the pressure tank.
+* **Recovery:** Pressing Esc immediately after moving in Free roam could release the pointer before the first lock notification arrived. The input handler now remembers the observed lock and pauses even if both queued events report an unlocked pointer. With pointer capture unavailable in a separate test, cursor aiming, ignition and Pause all worked.
+* **Weather:** The old charged-hammer browser check sometimes started in rain. A wet tank launched without venting, leaving the score at zero. I fixed that test to use the dry `BOLT` opening and checked rain separately on `D`. The HUD identified the wet tank, recommended the torch and warned when the tank vented. The rain and damage rules are unchanged.
+* **Layout and navigation:** I inspected desktop and touch layouts, including a short landscape viewport. At 844 × 390 the first version clipped the end of the touch instructions. The compact version fits all four alternate modes and the controls. On 320 × 568 the panel scrolls and a Modes shortcut jumps to the links. Emulated touch could start work, pause and retry in Ironworks and Heavy Works. Physical devices and first-time human players remain untested.
+* **Regression:** 101 unit tests and both production browser suites passed (WebGL 2 and WebGPU). Browser coverage includes Play, Escape, resume, wheel selection, H for help, saved cursor mode, all four jobs and drafts, the Heavy Works release pin, Free roam, Foundry, sandbox and blank-frame recovery. The four-job automated route uses cursor aiming for its coordinate-based interactions.

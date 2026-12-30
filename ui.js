@@ -169,10 +169,12 @@ export function setupUI(game,sound,settings,actions){
         <div>Sound${act(settings.muted?'Off':'On','mute')}</div>
         <div>Render quality${act(['Performance','Balanced','High'][settings.quality],'quality')}</div>
         <div>Camera shake${act(settings.shake?'On':'Off','shake')}</div>
+        ${matchMedia('(pointer: coarse)').matches?'':`<div>Mouse look in first person${act(settings.mouseLook?'On':'Off','mouseLook')}</div>`}
         </div>${district?`<p class="guide">WASD · Move &nbsp; / &nbsp; Shift · Sprint &nbsp; / &nbsp; M · Map &nbsp; / &nbsp; L · Mouse lock &nbsp; / &nbsp; F · Gear. Right-drag or use arrow keys to look. Move within reach and hold to work. Release to recover stamina.</p>`:`<p class="guide">Hold to use the selected tool. Try the torch on wood and the hammer on hard parts. Release to recover stamina. Right-drag or swipe to rotate.</p>
         <p class="guide">V · Walk or return to the stand. WASD to move, Shift to sprint. Look with the mouse, right-drag or arrow keys. Esc releases the mouse; press L to capture it.</p>
         <p class="guide">C · Inspect the interior with the burn paused. On touchscreens use the move and look sticks in Walk mode.</p>
         <p class="guide">1–5 · Tools &nbsp; / &nbsp; A, D · Rotate &nbsp; / &nbsp; Space · Work &nbsp; / &nbsp; F · Gear &nbsp; / &nbsp; Esc · Pause</p>`}
+        <footer>${act('Ironworks','route','district')}${act('Heavy Works','route','heavy')}${district?act('Foundry','route','foundry'):act('Free roam','route','roam')}${act('Sandbox','route','sandbox')}</footer>
         <footer>${act('Erase save','reset','','danger')}${act(icon('RotateCcw')+' Restart','restart')}${act('Resume','close','','primary')}</footer>`
     } else if(view==='complete'){
       const reward=game.reward,last=contract===CONTRACTS.length-1
@@ -211,7 +213,7 @@ export function setupUI(game,sound,settings,actions){
   function close(){
     if(view==='reset'||view==='restart')open('settings')
     else if(game.done)open('complete')
-    else open('')
+    else{open('');actions.resume()}
   }
   function choose(i){
     if(i!==1&&!game.state.owned[i])return open('arsenal',i)
@@ -228,9 +230,9 @@ export function setupUI(game,sound,settings,actions){
     sound.cue('click')
     const {open:name,tool,action,id}=el.dataset
     if(el.id==='district'||action==='mode')return switchMode()
-    if(el.id==='sandbox'){
+    if(el.id==='sandbox'||action==='route'){
       const url=new URL(location.href)
-      url.searchParams.set('mode','sandbox')
+      url.searchParams.set('mode',action==='route'?id:'sandbox')
       return location.assign(url)
     }
     if(el.id==='radar')return open('contracts')
@@ -251,8 +253,8 @@ export function setupUI(game,sound,settings,actions){
       open('');actions.start(+id,tier);return
     }
     if(action==='mute')mute()
-    else if(action==='quality'||action==='shake'){
-      settings[action]=action==='quality'?(settings.quality+1)%3:!settings.shake
+    else if(['quality','shake','mouseLook'].includes(action)){
+      settings[action]=action==='quality'?(settings.quality+1)%3:!settings[action]
       actions.save()
     }else {
       const result=game[action](+id)

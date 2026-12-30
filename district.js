@@ -47,15 +47,16 @@ export async function playDistrict(){
   const arena=$('arena'),cursor=$('reticle'),contact=$('contact')
   const fx=createEffects(scene),drawHeld=held($('held')),jet=stream($('stream'),$('held'))
   const prefKey='pyro.preferences'
-  const settings={quality:2,muted:false,shake:!matchMedia('(prefers-reduced-motion: reduce)').matches}
+  const settings={quality:2,muted:false,mouseLook:true,shake:!matchMedia('(prefers-reduced-motion: reduce)').matches}
   try{Object.assign(settings,JSON.parse(localStorage.getItem(prefKey)))}catch{}
   const aim=new T.Vector2(),ray=new T.Raycaster(),spot=new T.Vector3()
   let ui,trigger=null,space=false,shake=0
   const falling=new Set()
   const walk=createWalk({camera,element:arena,paused:()=>!!ui?.paused,motion:()=>settings.shake,
+    onUnlock:()=>ui.open('settings'),onDenied:()=>ui.toast('Right-drag to look · L to retry mouse capture'),
     district:collision(parts,landscape.colliders),onChange(active,locked){
       stop()
-      $('move-hint').textContent=locked?'WASD · Shift to sprint · M map':'WASD · Right-drag to look · L lock · M map'
+      $('move-hint').textContent=locked?'WASD · M map · Esc pause':'WASD · Right-drag to look · L lock · M map'
       $('touch-hint').textContent='Move / Look'
     }})
   function center(){
@@ -82,9 +83,18 @@ export async function playDistrict(){
     kit.toggle(ui)
   }
   ui=setupUI(game,sound,settings,{stop,save,activate,district:map.snapshot,hud:map.hud,track:map.track,
+    resume:()=>walk.enter(settings.mouseLook),
     start:()=>location.reload(),get backend(){return display.backend}})
   resize()
   walk.enter(false)
+  let firstMove=true
+  function capture(){
+    if(!firstMove||!settings.mouseLook||walk.locked||matchMedia('(pointer: coarse)').matches)return false
+    firstMove=false
+    walk.enter()
+    return true
+  }
+  if(settings.mouseLook&&!matchMedia('(pointer: coarse)').matches)ui.toast('Click or move with WASD to look around · M for map')
   $('hud').classList.add('walking')
   function point(e){
     if(walk.aiming)return center()
@@ -94,6 +104,7 @@ export async function playDistrict(){
   arena.addEventListener('contextmenu',e=>e.preventDefault())
   arena.addEventListener('pointerdown',e=>{
     if(ui.paused||e.button!==0||trigger!==null)return
+    if(e.pointerType==='mouse'&&capture())return
     if(!walk.locked)arena.setPointerCapture(e.pointerId)
     trigger=e.pointerId;point(e)
   })
@@ -111,6 +122,7 @@ export async function playDistrict(){
     if(e.code==='Escape')return ui.escape()
     if(e.code==='KeyM')return ui.paused?ui.escape():ui.open('contracts')
     if(ui.paused)return
+    if(/^Key[WASD]$/.test(e.code))capture()
     if(e.code==='Space'){e.preventDefault();space=true}
     if(e.code==='KeyL'||e.code==='KeyV')walk.enter()
     if(e.code==='KeyF')activate()

@@ -30,7 +30,8 @@ export async function playJobs(){
   document.body.append(cursor)
   cursor.style.pointerEvents='none'
   const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches
-  const settings={quality:matchMedia('(pointer: coarse)').matches?0:2,muted:false,shake:!reduced,music:true}
+  const touch=matchMedia('(pointer: coarse)').matches
+  const settings={quality:touch?0:2,muted:false,shake:!reduced,music:true,mouseLook:true}
   try{Object.assign(settings,JSON.parse(localStorage.getItem('pyro.preferences')))}catch{}
   const sound=new Sound(),display=await createDisplay($('scene'))
   sound.mute(settings.muted)
@@ -97,6 +98,8 @@ export async function playJobs(){
   const sprayTarget=new T.Vector3(),listenerRight=new T.Vector3()
   const motion=()=>settings.shake&&!reduced
   const walk=createWalk({camera,element:arena,paused:()=>!!dialog||job?.finished(),motion,
+    onUnlock:()=>command('pause'),
+    onDenied:()=>ui.toast('Mouse free • right-drag or arrows to look • L to retry',4500),
     district:{move:(pos,x,z)=>barriers?.move(pos,x,z)},onChange:stop})
   function center(){
     aim.set(0,0)
@@ -124,7 +127,11 @@ export async function playJobs(){
     cursor.hidden=$('held').hidden=!!which
     tag.hidden=true
   }
-  function restart(){
+  function play(){
+    panel('')
+    if(settings.mouseLook&&!touch)walk.enter()
+  }
+  function restart(intro=false){
     stop()
     if(job)for(const p of job.parts)if(!p.extra){
       const base=blocks.parts[p.index]
@@ -134,7 +141,7 @@ export async function playJobs(){
     job=createJob(blocks.parts.filter(p=>p.site===index),sites[index],{...options,build})
     s=job.s
     Object.assign(s,settings,{backend:display.backend,totalBank:bank,record:records.best||0,splitBest:records[job.site.style]||0,
-      choices:offers(s.seed,s.job,build),build:build.map(id=>upgrades.find(u=>u.id===id))})
+      choices:offers(s.seed,s.job,build),build:build.map(id=>upgrades.find(u=>u.id===id)),next:route[stage+1]})
     const wet=s.weather==='Rain'
     scene.fog.density=wet?.024:.013
     scene.fog.color.setHex(wet?0x68788e:0x887b86)
@@ -154,11 +161,25 @@ export async function playJobs(){
     for(const key in action)action[key]=0
     fx.clear()
     panel('')
-    walk.spawn(job.start,job.site.yaw,heavy?(stage ? .24 : .19):-.19)
+    spawn()
     sun.shadow.needsUpdate=true
-    if(stage||heavy){
+    if(intro)panel('start')
+    else{
+      if(settings.mouseLook&&!touch)walk.enter()
       if(stage)ui.toast(`${s.hook} • ${s.weather}`)
-      const target=job.parts.find(p=>heavy?p.role==='pin':p.extra&&p.role==='cell')
+    }
+  }
+  function spawn(){
+    // Cursor play starts with a movable reticle. For mouse-look turn the
+    // camera itself toward the same tank or pin, including mirrored lots.
+    const target=job.parts.find(p=>heavy?p.role==='pin':p.extra&&p.role==='cell')
+    if(settings.mouseLook&&!touch&&target){
+      const x=target.x-job.start.x,z=target.z-job.start.z
+      walk.spawn(job.start,Math.atan2(-x,-z),Math.atan2(target.y-1.7,Math.hypot(x,z)))
+      return
+    }
+    walk.spawn(job.start,job.site.yaw,heavy?(stage ? .24 : .19):-.19)
+    if((stage||heavy)&&target){
       v.set(target.x,target.y,target.z).project(camera)
       aim.set(v.x,v.y)
       cursor.style.left=(1+v.x)*50+'%'
@@ -166,6 +187,11 @@ export async function playJobs(){
     }
   }
   function command(cmd,value){
+    if(cmd==='play'&&dialog==='start'){
+      play()
+      spawn()
+      return
+    }
     if(cmd==='retry')return restart()
     if(cmd==='pick'&&dialog==='result'&&stage<route.length-1&&s.choices.some(u=>u.id===value)){
       build.push(value);bank+=s.bank;stage++
@@ -188,9 +214,10 @@ export async function playJobs(){
       else window.prompt('Copy run link',url.href)
       return
     }
-    if(cmd==='resume')return panel('')
+    if(cmd==='resume'&&dialog==='pause')return play()
     if(cmd==='pause'&&!job.finished())return panel('pause')
-    if(['mute','shake','quality','music'].includes(cmd)){
+    if(['mute','shake','quality','music','mouseLook'].includes(cmd)){
+      if(cmd==='mouseLook')settings.mouseLook=!settings.mouseLook
       if(cmd==='mute')sound.mute(settings.muted=!settings.muted)
       if(cmd==='music')settings.music=!settings.music
       if(cmd==='quality'){settings.quality=(settings.quality+1)%3;resize();reflections()}
@@ -199,7 +226,7 @@ export async function playJobs(){
       try{localStorage.setItem('pyro.preferences',JSON.stringify(settings))}catch{}
       return ui.update(s)
     }
-    if(['foundry','sandbox','heavy','district'].includes(cmd)){
+    if(['foundry','sandbox','heavy','district','roam'].includes(cmd)){
       const url=new URL(location.href)
       url.searchParams.set('mode',cmd)
       return location.assign(url)
@@ -216,6 +243,15 @@ export async function playJobs(){
     cursor.style.left=e.clientX+'px';cursor.style.top=e.clientY+'px'
   }
   arena.addEventListener('contextmenu',e=>e.preventDefault())
+  let lastWheel=-Infinity
+  arena.addEventListener('wheel',e=>{
+    if(dialog||job.finished()||e.ctrlKey||!e.deltaY)return
+    e.preventDefault()
+    // One selection per notch, even on a high-resolution trackpad.
+    if(e.timeStamp-lastWheel<110)return
+    lastWheel=e.timeStamp
+    command('tool',(s.tool+tools.length+Math.sign(e.deltaY))%tools.length)
+  },{passive:false})
   arena.addEventListener('pointerdown',e=>{
     if(dialog||e.button!==0||trigger!==null||job.finished())return
     if(!walk.locked)arena.setPointerCapture(e.pointerId)
@@ -229,8 +265,13 @@ export async function playJobs(){
   window.addEventListener('keydown',e=>{
     if(e.repeat||e.ctrlKey||e.altKey||e.metaKey||e.target.matches?.('input')&&e.code!=='Escape')return
     sound.unlock()
+    if(dialog==='start')return
     if(e.code==='KeyR')return restart()
     if(e.code==='Escape'){e.preventDefault();return command(dialog==='pause'?'resume':'pause')}
+    if(e.code==='KeyH'&&!job.finished()){
+      if(!dialog)panel('pause')
+      return ui.help()
+    }
     if(dialog||job.finished())return
     if(e.code==='Space'){e.preventDefault();space=true}
     if(e.code==='KeyL')walk.enter()
@@ -286,7 +327,7 @@ export async function playJobs(){
       const gap=distance(p,job.player)-reach[verb]
       const load=predicted?` • ${predicted} at risk`:p.stress&&!p.loose?` • ${Math.round(p.stress*100)}% load`:''
       const prefix=s.hooked?'':!close?`Advance ${Math.max(.1,gap).toFixed(1)} m • `:verb==='winch'&&grabbable(p)?'Pull • ':''
-      contact.textContent=prefix+label+load+(p.burning?' • burning':p.heat>.58?' • hot':'')
+      contact.textContent=prefix+label+load+(p.burning?' • burning':p.heat>.58?' • hot':p.wet>.01?' • wet':'')
       // Keep the readout on-screen when aiming off-centre on a phone.
       const edge=min(154,innerWidth*.48)
       const x=(aim.x+1)*innerWidth*.5
@@ -296,40 +337,55 @@ export async function playJobs(){
     s.goal=hint(p,held)
     return active
   }
-  const touch=matchMedia('(pointer: coarse)').matches
   function hint(p,held){
-    if(s.phase==='warning')return !s.eligible?heavy?'Drop five supports to escape':'Grab gold to unlock extraction':s.outside?'Extract now!':'Get across the teal line!'
-    if(s.hooked)return s.charge<.95?'Keep holding • aim at a support':'Release to throw • aim a little high'
-    if(heavy){
-      if(s.eligible)return s.outside?'Extract or drop five posts for a full collapse':'Get outside or take more gold'
-      if(s.tool===2)return p?.cut===1?'Pull the notch with the winch':'Aim at a post • teal shows what could fall'
-      if(p?.role==='support'&&grabbable(p)&&s.tool===4)return 'Hold to wrench the weakened post free'
-      if(s.phase==='case'&&s.tool===4)return 'Hold a striped pin to drop its counterweight'
-      if(s.impacts<2)return 'Throw cargo at two different targets'
-      return 'Drop two posts • notch with cutter, then pull'
+    const extract=touch?'Tap Extract':'Press E to extract'
+    if(s.phase==='warning'){
+      if(!s.eligible)return s.lost>=5?'Step inside, then back out to extract':heavy?'Drop five supports to escape':'Grab gold to unlock extraction'
+      return s.outside?`${extract} now!`:'Follow the teal arrow outside!'
     }
-    if(s.tool===4&&!s.eligible)return p?.role==='support'&&!grabbable(p)?'Notch the support with the cutter first':'Hold cargo to reel it in • release to throw'
-    if(s.outside&&s.eligible)return s.loot===s.lootTotal?'Extract or drop five supports':'Extract or risk another box'
-    if(s.loot===s.lootTotal)return 'All gold taken • get outside'
-    if(s.loot&&!held&&!p?.cracked&&s.life>=38&&s.tool!==2){
+    if(s.hooked)return s.charge<.95?'Keep holding • aim at a support':'Release to throw • aim a little high'
+    if(p?.vent)return 'Tank venting • stand back!'
+    if(p?.role==='cell'&&s.tool===0&&held&&distance(p,job.player)<=reach.torch)
+      return 'Keep heating until the tank vents'
+    if(s.eligible&&s.outside)return `${extract} • bank ${s.score.toLocaleString('en-US')} pts`
+    if(s.eligible&&(!s.loot||s.life<38||s.loot===s.lootTotal||s.elapsed-s.lastPickup<7))
+      return 'Exit unlocked • follow the teal arrow outside'
+    if(s.tool===2){
+      if(p?.cut===1)return touch?'Use the winch to pull the post':'5 • Pull the notched post with the winch'
+      if(!s.prep)return 'Cuts spent • switch tools'
+      return heavy?'Hold on a post • teal shows what could fall':'Hold on a striped support to notch it'
+    }
+    if(p?.role==='support'&&s.tool===4)return grabbable(p)?'Hold to pull the weakened post free':
+      s.prep?touch?'Notch the post with the cutter first':'3 • Notch the post with the cutter first':'Weaken the post with the hammer'
+    if(heavy){
+      if(s.eligible)return 'Follow the exit arrow or drop five posts'
+      if(s.phase==='case'&&s.tool===4)return 'Hold the winch on the striped pin to drop the weight'
+      if(s.impacts<2)return 'Throw cargo at two different targets with the winch'
+      if(!s.prep)return 'Hammer weakened posts or pull with the winch'
+      return touch?'Drop two posts • cut, then pull':'Drop two posts • 3 notch, then 5 pull'
+    }
+    if(s.tool===4&&!s.eligible)return 'Hold cargo to reel it in • release to throw'
+    if(s.loot&&!held&&!p?.cracked){
       if(s.jackpot)return 'Jackpot! Drop the frame or get outside'
       if(s.elapsed>=120)return 'Hit a gold mark for the jackpot!'
       const next=Math.ceil(30-s.elapsed%30)
       return `Hit gold marks • +${bountyValue(s)} × Heat • raise in ${next}s`
     }
-    if(s.tool===2)return s.prep?'Cut striped supports to steer the fall':'Cuts spent • switch tools'
     if(s.tool===3)return s.water?'Cool a path • steam hot metal':'Out of water • switch tools'
     if(s.phase==='case'){
-      if(s.tool===1)return s.charge>.75?'Release to launch!':'Charge a swing • launch a red tank'
-      if(s.time<6)return s.job===1?'Hold on the red tank to ignite':s.hook
-      return touch?'Move with the left stick • hold to ignite':'WASD move • right-drag look • L lock'
+      if(s.tool===1){
+        if(p?.role==='cell'&&p.wet>.01&&!held)return 'Wet tank • use the torch to ignite it'
+        return s.charge>.75?'Release to launch!':'Charge a swing • launch a red tank'
+      }
+      if(touch)return 'Hold on the red tank to ignite • left stick to move'
+      return settings.mouseLook||walk.locked?'Hold left click on the red tank • WASD to move':'Hold on the red tank • right-drag to look'
     }
     if(s.outside)return touch?'Move inside • gold unlocks extraction':'W to enter • gold unlocks extraction'
     if(p?.cracked)return 'Walk up to collect the gold'
-    if(s.tool===1)return held?s.charge>.9?'Release now!':'Charging…':'Hold • release to smash a lockbox'
+    if(s.tool===1)return held?s.charge>.9?'Release now!':'Charging…':p?.role==='safe'&&p.consumed>.4?'Charge and release again to open the box':'Hold to charge • release to smash a lockbox'
     if(p?.role==='safe'&&p.heat>.58&&s.water)return touch?'Spray the hot lock':'4 • Spray the hot lock'
     if(s.life<38&&s.water)return 'Spray a path • get outside'
-    if(s.loot)return 'Follow the teal arrows out or take more'
+    if(s.loot)return 'Follow the teal arrow out or take more'
     return touch?'Use the hammer on gold lockboxes':'2 • Smash a gold box, then get out'
   }
   function events(){
@@ -387,7 +443,10 @@ export async function playJobs(){
           const dx=job.player.x-p.x,dz=job.player.z-p.z,k=e.power*19/max(.2,Math.hypot(dx,dz))
           walk.push(dx*k,dz*k);break
         }
-        case 'loot':ui.toast(`Gold secured • ${s.loot} / ${s.lootTotal}${s.eligible?' • Exit unlocked':''}`);break
+        case 'loot':
+          s.lastPickup=s.elapsed
+          ui.toast(`Gold secured • ${s.loot} / ${s.lootTotal}${s.eligible?' • Exit unlocked':''}`)
+          break
         case 'bounty':ui.toast(`${s.jackpot?'Jackpot':'Marked hit'} • +${e.bonus} × Heat`);sound.job({type:'cash'});break
         case 'warning':ui.toast('Last chance • get out!');break
         case 'shock':ui.toast('Another post down • time lost!');shake=.22;break
@@ -533,12 +592,13 @@ export async function playJobs(){
     ctx.textAlign='center';ctx.font='bold 21px "Barlow Condensed",sans-serif'
     // Anchor the label to the box rather than the reticle. The safe can
     // still contain gold after a successful hit from across the aisle.
-    let best=Infinity
+    let best=Infinity,nearest=null,nearDistance=Infinity
     if(job.playing()&&!dialog&&!s.hooked)for(const box of job.parts){
       if(box.dead||box.role!=='safe')continue
+      const d=distance(box,job.player),priority=d+(box.cracked?0:1.5)
+      if(priority<nearDistance){nearest=box;nearDistance=priority}
       v.set(box.x,box.y,box.z).project(camera)
       if(v.z>=1||v.z<=0||Math.abs(v.x)>.87||Math.abs(v.y)>.78)continue
-      const d=distance(box,job.player),priority=d+(box.cracked?0:1.5)
       if(priority>=best||d>8)continue
       best=priority
       tag.hidden=false
@@ -548,16 +608,21 @@ export async function playJobs(){
       tag.textContent=box.cracked?`Collect • ${d.toFixed(1)} m`:box.heat>.58&&s.water?'Hot lock • spray':`Gold • ${d.toFixed(1)} m`
     }
     const mark=job.parts[s.mark]
-    if(s.phase==='warning'&&!s.outside){
+    const guideGold=!heavy&&!s.eligible&&nearest&&tag.hidden
+    if(!s.outside&&job.playing()&&(s.eligible||guideGold)){
       const dz=job.player.z>job.site.z?1:-1
-      v.set(job.site.x,1.6,job.site.z+dz*8).sub(camera.position).applyQuaternion(camera.quaternion.clone().invert())
-      const a=Math.atan2(v.x,-v.z)
-      const x=w/2+Math.sin(a)*min(w*.37,310),y=h/2-Math.cos(a)*h*.23
+      const color=guideGold?'#ffcf53':'#52ffdd'
+      const dx=(guideGold?nearest.x:job.site.x)-job.player.x
+      const z=(guideGold?nearest.z:job.site.z+dz*8)-job.player.z
+      camera.getWorldDirection(v)
+      const a=Math.atan2(v.x*z-v.z*dx,v.x*dx+v.z*z)
+      const x=w/2+sin(a)*min(w*(touch?.24:.37),310),y=h/2-cos(a)*h*.23
       ctx.save();ctx.translate(x,y);ctx.rotate(a)
-      ctx.fillStyle='#52ffdd';ctx.beginPath();ctx.moveTo(0,-16);ctx.lineTo(13,9);ctx.lineTo(0,3);ctx.lineTo(-13,9);ctx.fill()
+      ctx.fillStyle=color;ctx.beginPath();ctx.moveTo(0,-16);ctx.lineTo(13,9);ctx.lineTo(0,3);ctx.lineTo(-13,9);ctx.fill()
       ctx.restore()
-      ctx.fillStyle='#52ffdd';ctx.font='bold 16px "Barlow Condensed",sans-serif';ctx.fillText('EXIT',x,y+31)
-    }else if(mark&&!mark.dead&&!mark.rubble&&s.phase==='live'){
+      ctx.fillStyle=color;ctx.font='bold 16px "Barlow Condensed",sans-serif';ctx.fillText(guideGold?'GOLD':'EXIT',x,y+31)
+    }
+    if(mark&&!mark.dead&&!mark.rubble&&s.phase==='live'){
       v.set(mark.x,Math.min(2.2,mark.y+.95),mark.z).project(camera)
       const x=w*(1+v.x)/2,y=h*(1-v.y)/2
       if(v.z>0&&v.z<1&&x>38&&x<w-38&&y>120&&y<h-125){
@@ -681,14 +746,14 @@ export async function playJobs(){
     sound.music({heat:s.heat,phase:s.phase,life:s.life,chain:s.chain,enabled:settings.music&&!dialog})
     ui.update(s)
   }
-  resize();walk.enter(false);restart()
+  resize();walk.enter(false);restart(true)
   async function frame(now){
     const dt=min(.12,max(.001,(now-last)*.001))
     last=now
     if(!document.hidden&&innerWidth&&innerHeight){
       if(!dialog)update(dt)
       else walk.update(0)
-      if(!dialog||display.checking)try{
+      if(!dialog||display.checking||!$('loading').hidden)try{
         if(display.failed)throw display.failed
         display.render(scene,camera,settings.quality===2)
         $('loading').hidden=true

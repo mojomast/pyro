@@ -20,7 +20,7 @@ async function main(){
   const particles=new T.Group()
   scene.add(particles)
   const fx=createEffects(particles), drawHeld=held($('held')),jet=stream($('stream'),$('held'))
-  const options={quality:2,muted:false,shake:!matchMedia('(prefers-reduced-motion: reduce)').matches}
+  const options={quality:2,muted:false,mouseLook:true,shake:!matchMedia('(prefers-reduced-motion: reduce)').matches}
   const prefKey='pyro.preferences'
   try{Object.assign(options,JSON.parse(localStorage.getItem(prefKey)))}catch{}
   const resize=()=>{
@@ -38,6 +38,7 @@ async function main(){
   let inspecting=false,loading=false
   const walk=createWalk({
     camera,element:canvas,paused:()=>loading||ui.paused,motion:()=>options.shake,
+    onUnlock:()=>ui.open('settings'),onDenied:()=>ui.toast('Right-drag to look · L to retry mouse capture'),
     clearance:()=>model.scale.x*(game.state.contract===7?2.6:2.37),
     onChange(active,locked){
       stop()
@@ -45,7 +46,7 @@ async function main(){
       $('hud').classList.toggle('walking',active)
       $('walk').setAttribute('aria-pressed',active)
       $('walk').querySelector('span').textContent=active?'Stand':'Walk'
-      $('move-hint').textContent=active?locked?'WASD · Shift to sprint · Esc to unlock':'WASD · Right-drag to look · L to lock':'Drag to rotate'
+      $('move-hint').textContent=active?locked?'WASD · Shift to sprint · Esc to pause':'WASD · Right-drag to look · L to lock':'Drag to rotate'
       $('touch-hint').textContent=active?'Move / Look':'Swipe to rotate'
     }
   })
@@ -79,7 +80,7 @@ async function main(){
   }
   function toggleWalk(){
     if(walk.active)walk.exit()
-    else walk.enter()
+    else walk.enter(options.mouseLook)
   }
   async function start(index,tier=0){
     if(!game.selectContract(index))return
@@ -107,7 +108,7 @@ async function main(){
     if(inspecting||loading)return
     kit.toggle(ui)
   }
-  ui=setupUI(game,sound,options,{start,stop,save,activate,get backend(){return display.backend}})
+  ui=setupUI(game,sound,options,{start,stop,save,activate,resume:()=>{if(walk.active)walk.enter(options.mouseLook)},get backend(){return display.backend}})
   await start(game.state.contract)
   $('walk').addEventListener('click',toggleWalk)
   $('inspect').addEventListener('click',toggleCutaway)
@@ -149,7 +150,7 @@ async function main(){
     if(e.code==='Escape'){ui.escape();return}
     if(ui.paused)return
     if(e.code==='KeyV')return toggleWalk()
-    if(e.code==='KeyW'&&!walk.active)return walk.enter()
+    if(e.code==='KeyW'&&!walk.active)return walk.enter(options.mouseLook)
     if(e.code==='KeyL'&&walk.active)return walk.enter()
     if(e.code==='KeyC')return toggleCutaway()
     if(e.code==='KeyM')return $('district').click()

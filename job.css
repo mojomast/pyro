@@ -153,11 +153,10 @@
 .job-panel p:last-child{margin-bottom:0}
 .job-content b{color:var(--white)}
 .job-panel[data-mode=pause] .job-content{display:grid;grid-template-columns:42% minmax(0,1fr);gap:26px}
-.job-panel[data-mode=pause] .job-sheet{padding-left:26px;border-left:1px solid var(--line)}
+.job-panel[data-mode=pause] .job-sheet{grid-area:1/2/3/3;padding-left:26px;border-left:1px solid var(--line)}
 .job-pause{min-width:0}
 .job-actions,.job-links,.job-options{display:flex;gap:8px}
-.job-route{display:flex;margin-top:8px}
-#job-ui .job-route button,#job-ui .job-belt [data-tool="4"][aria-pressed=true]{
+#job-ui .job-belt [data-tool="4"][aria-pressed=true]{
   border-color:#46e8d7;color:#93fff0;background:linear-gradient(150deg,#164344f5,#061417f5);
   box-shadow:inset 0 0 0 1px #40e7da30,0 0 16px #14f2cd17;
 }
@@ -336,7 +335,7 @@
 }
 @media(max-width:700px) and (orientation:portrait),(max-width:560px){
   .job-panel[data-mode=pause] .job-content{grid-template-columns:minmax(0,1fr)}
-  .job-panel[data-mode=pause] .job-sheet{padding:0;border:none}
+  .job-panel[data-mode=pause] .job-sheet{grid-area:auto;padding:0;border:none}
 }
 @media(max-width:700px){
   .job-receipt .job-stats{flex-basis:255px}
@@ -425,4 +424,67 @@
 @media(max-width:510px){
   .job-progress:has(.job-impacts:not([hidden])){gap:7px;font-size:12px;letter-spacing:0}
   .job-progress:has(.job-impacts:not([hidden])) :is(.job-supports i,svg){display:none}
+}
+.job-step{display:flex;gap:14px;align-items:center;margin:0 0 14px}
+.job-step img{width:60px;height:60px;object-fit:contain;flex:none}
+.job-step b{font:700 21px/1 var(--title)}
+.job-panel .job-step p{margin:4px 0 0}
+.job-panel[data-mode=start] .job-content{
+  display:grid;grid-template-columns:minmax(0,1.38fr) minmax(0,1fr);
+  grid-template-rows:auto 1fr;column-gap:28px;margin-top:20px;
+}
+.job-start{grid-row:1/3;padding-right:24px;border-right:1px solid var(--line)}
+#job-ui .job-actions [data-cmd=play]{background:var(--orange);color:#1e1005;border-color:#ffb27a;font-size:21px}
+#job-ui [data-cmd=play] kbd{border-color:#491e0499}
+#job-ui [data-cmd=play]:hover{background:#ffac66}
+.job-guide,.job-modes{min-width:0}
+.job-panel:not([data-mode=start]) .job-modes{grid-column:1/-1}
+.job-links{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
+[data-mode=start] .job-links{grid-template-columns:1fr}
+#job-ui .job-links button{padding:9px 12px;text-align:left;justify-content:flex-start;gap:12px}
+#job-ui .job-links svg{color:#79eed9;flex:none}
+.job-panel .job-links small{margin:3px 0 0;letter-spacing:0;color:#becdd5}
+.job-panel [data-field=current]{color:#85f9e2}
+.job-panel .job-path{color:#85f9e2}
+.job-heading{display:flex;align-items:center;justify-content:space-between;gap:8px}
+#job-ui [data-cmd=modes]{flex:none;padding-inline:12px}
+#job-ui [data-mode=start] [data-cmd=modes]{display:none}
+.job-tip{margin-top:10px}
+@media(max-width:780px){
+  .job-links{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .job-step img{height:44px;width:44px}
+  .job-step{gap:9px}
+  .job-panel[data-mode=start] .job-content{column-gap:14px}
+  .job-start{padding-right:14px}
+}
+@media(max-width:700px) and (orientation:portrait),(max-width:560px){
+  .job-panel[data-mode=start] .job-content{display:block;margin-top:14px}
+  .job-start{padding:0;border:none}
+  .job-step b{font-size:18px}
+  .job-panel .job-start p{font-size:14px}
+  .job-step{margin-bottom:10px}
+  [data-mode=start] .job-links{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #job-ui .job-links button{gap:5px;padding:8px}
+  #job-ui .job-links svg{width:15px}
+  .job-modes h3{margin:13px 0 8px}
+  #job-ui [data-cmd=pause] kbd{display:none}
+}
+@media(pointer:coarse){
+  .job-desktop,.job-keys{display:none}
+}
+@media(max-height:680px) and (orientation:landscape) and (min-width:561px){
+  .job-panel:not([data-mode=start]) .job-stamp{float:none;margin-bottom:8px}
+  .job-panel[data-mode=start] .job-heading{display:block}
+  .job-panel[data-mode=start] .job-content{margin-top:8px}
+  .job-step{margin-bottom:8px}
+  .job-step img{height:42px;width:42px}
+  .job-step b{font-size:17px}
+  .job-panel .job-step p{margin-top:2px}
+  #job-ui .job-links button{padding-block:6px}
+  .job-panel .job-path{display:none}
+}
+@media(max-width:560px) and (max-height:760px){
+  #job-ui [data-mode=start] [data-cmd=modes]{display:inline-flex}
+  .job-panel .job-path{display:none}
+  .job-panel h2{font-size:36px}
 }

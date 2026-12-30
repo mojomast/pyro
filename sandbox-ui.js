@@ -96,7 +96,8 @@ export function sandboxUI(materials,presets,actions){
       ${command('reset',RotateCcw,'Reset to before heating')}
       <button ${toggle('clear','Clear board')}>${icon(Trash2)} Clear board</button>
       <div class="sb-category">Leave sandbox</div>
-      <div class="sb-pair">${command('foundry',Warehouse,'Foundry')}${command('district',MapIcon,'District')}</div>`)}
+      <div class="sb-pair">${command('district',Flame,'Ironworks')}${command('heavy',Boxes,'Heavy Works')}</div>
+      <div class="sb-pair">${command('foundry',Warehouse,'Foundry')}${command('roam',MapIcon,'Free roam')}</div>`)}
     ${popup('clear','Clear board?',`
       <p>This removes every material from the board.</p>
       <div class="sb-pair"><button data-close>Cancel</button>${command('clear',Trash2,'Clear')}</div>`)}

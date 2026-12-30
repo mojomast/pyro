@@ -38,7 +38,7 @@ function stick(label){
   return {pad,input}
 }
 
-export function createWalk({camera,element,paused,motion,onChange,district,clearance}){
+export function createWalk({camera,element,paused,motion,onChange,onUnlock,onDenied,district,clearance}){
   const home=camera.position.clone(),rotation=camera.quaternion.clone()
   const pos=home.clone(),view=camera.rotation.clone()
   const move=stick('Move'),look=stick('Look'),keys=new Set()
@@ -55,13 +55,17 @@ export function createWalk({camera,element,paused,motion,onChange,district,clear
   }
   function sync(){
     const lock=active&&locked()
-    if(wasLocked&&!lock){
+    const released=wasLocked&&!lock
+    if(released){
       unlockTime=performance.now()
       clear()
     }
     wasLocked=lock
     move.pad.hidden=look.pad.hidden=!active||lock||paused()
     onChange(active,lock)
+    // Browsers may consume Escape entirely. Ignore deliberate releases for
+    // menus, the end of a job and switching back to the turntable.
+    if(released&&active&&!paused())onUnlock?.()
   }
   function enter(capture=true){
     if(paused()||locked())return
@@ -76,7 +80,8 @@ export function createWalk({camera,element,paused,motion,onChange,district,clear
     }
     // Request synchronously in the entry gesture. Older browsers return void.
     if(capture&&!matchMedia('(pointer: coarse)').matches){
-      try{element.requestPointerLock?.()?.catch(()=>{})}catch{}
+      if(!element.requestPointerLock)return onDenied?.()
+      try{element.requestPointerLock()?.catch(()=>{})}catch{onDenied?.()}
     }
   }
   function exit(){
@@ -93,12 +98,20 @@ export function createWalk({camera,element,paused,motion,onChange,district,clear
     if(locked()&&(!active||paused()))document.exitPointerLock()
     else if(active)sync()
   })
+  document.addEventListener('pointerlockerror',()=>{
+    if(active&&!paused())onDenied?.()
+  })
   window.addEventListener('blur',clear)
   window.addEventListener('keydown',e=>{
     // Escape may arrive on either side of the browser's unlock notification.
     if(e.code==='Escape'&&(locked()||performance.now()-unlockTime<250)){
+      e.preventDefault()
       e.stopImmediatePropagation()
-      if(locked())document.exitPointerLock()
+      if(locked()){
+        // A very fast Escape can precede both queued pointerlockchange events.
+        wasLocked=true
+        document.exitPointerLock()
+      }
       return
     }
     if(e.repeat||e.altKey||e.ctrlKey||e.metaKey||paused())return
