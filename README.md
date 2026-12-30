@@ -1,5 +1,7 @@
 # PYRO — Ironworks
 
+**[Play PYRO](https://mojomast.github.io/pyro/)** · [Heavy Works](https://mojomast.github.io/pyro/?mode=heavy&seed=BOLT) · [Sandbox](https://mojomast.github.io/pyro/?mode=sandbox)
+
 Four buildings. Three upgrades. One run through the Ironworks. Launch a tank through the market, steal the gold while the shelves are burning, and get across the teal line before the roof comes down.
 
 ![Central market in first person during a fire](market-live.png)
@@ -9,7 +11,7 @@ Four buildings. Three upgrades. One run through the Ironworks. Launch a tank thr
 Install Node.js 22.12 or later and Git. The repository includes all 18 packed models, so Blender is optional.
 
 ```sh
-git clone -b fun https://github.com/mojomast/pyro.git
+git clone https://github.com/mojomast/pyro.git
 cd pyro
 npm ci
 npm run dev
@@ -165,6 +167,8 @@ The fire solver in `flow.js` runs at 30 Hz, tracking velocity, heat, fuel and so
 Local surface and lighting assets are adapted from [Poly Haven](https://polyhaven.com/license) (CC0): [Wood Planks](https://polyhaven.com/a/wood_planks) and [Rusty Metal 03](https://polyhaven.com/a/rusty_metal_03) by Amal Kumar, and [Industrial Workshop Foundry](https://polyhaven.com/a/industrial_workshop_foundry) by Dimitrios Savva and Jarod Guest.
 
 ## Testing and deployment
+
+Pushes to `main` run the tests and publish `dist/` to GitHub Pages. To reproduce that build locally, run `npm run build -- --base=/pyro/` followed by `npm run preview -- --base=/pyro/` and open the printed URL.
 
 - `npm test` checks progression, persistence, gear, challenges, trials, fire spread, structural collapse and sandbox interactions. It decodes all 18 packed assets and checks Heavy Works sightlines, counterweight paths, bearing failures and extraction.
 - `npm run build` generates a static site in `dist/`. Preview it locally with `npm run preview`. For deployment, serve the contents of `dist/` at the site root. Use HTTPS or localhost for WebGPU.
