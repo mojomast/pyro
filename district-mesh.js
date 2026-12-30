@@ -62,7 +62,7 @@ function coating(map,glass,viewer){
   const glow=uv().x.greaterThan(.75).and(uv().y.greaterThan(.25)).and(uv().y.lessThan(.5))
   mat.colorNode=materialColor.rgb.mul(carbon.mul(.93).oneMinus())
   mat.emissiveNode=glow.select(attribute('color','vec3').mul(1.6),vec3(0)).mul(carbon.oneMinus())
-    .add(vec3(1.7,.23,.016).mul(heat.x).mul(heat.y.add(.16).add(viewer.mul(1.6))))
+    .add(vec3(.86,.11,.012).mul(heat.x).mul(heat.y.mul(.5).add(.12).add(viewer.mul(1.6))))
   return mat
 }
 
@@ -94,7 +94,7 @@ function batch(group,material,scene){
       tex.setXY(j,t.getX(i),t.getY(i))
     }
     for(const i of p.source.index.array)index[cursor++]=start+i
-    Object.assign(p,{pos,damage,start,end:start+v.count})
+    Object.assign(p,{pos,normal,damage,start,end:start+v.count})
     start+=v.count
   }
   g.setIndex(new T.BufferAttribute(index,1))
@@ -179,5 +179,25 @@ export async function buildBlocks(scene,sites){
     pos.needsUpdate=true
     if(t===1)settle(p)
   }
-  return {parts,pickables,update,viewer}
+  // Keep the building batched even when every chunk is a rigid body.
+  function pose(p){
+    const {pos,normal,start,end,source}=p
+    const proxy=pickables[p.index]
+    proxy.position.set(p.x,p.y,p.z)
+    proxy.quaternion.identity()
+    if(p.loose)proxy.quaternion.copy(p.body.quaternion)
+    if(p.dir<0)proxy.rotateY(Math.PI)
+    proxy.updateMatrixWorld()
+    for(let j=start;j<end;j++){
+      if(p.dead){pos.setXYZ(j,p.x,-4,p.z);continue}
+      v.fromBufferAttribute(source.attributes.position,j-start).applyMatrix4(proxy.matrixWorld)
+      pos.setXYZ(j,v.x,v.y,v.z)
+      v.fromBufferAttribute(source.attributes.normal,j-start).applyQuaternion(proxy.quaternion)
+      normal.setXYZ(j,v.x,v.y,v.z)
+    }
+    pos.needsUpdate=normal.needsUpdate=true
+    proxy.userData.part=p
+    p.hidden=p.dead
+  }
+  return {parts,pickables,update,viewer,pose}
 }

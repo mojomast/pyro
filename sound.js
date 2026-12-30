@@ -10,6 +10,13 @@ const tools = [
   [2630, .158,  420, .234, 126, .109],  // two-stroke engine and blade rasp
 ];
 
+// Minimum spacing in seconds. One frame can dislodge a whole row of props.
+const jobIntervals = {
+  hit: .045, charge: .12, kick: .09, cut: .075, steam: .16, splash: .09,
+  vent: .18, blast: .075, chain: .05, loot: .07, groan: .42, warning: .48,
+  collapse: .28, escape: .6, caught: .6, cash: .14,
+};
+
 // Schedule the breaker at audio resolution so a slow frame can't drop blows.
 function percussion(ctx) {
   const buffer = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
@@ -57,6 +64,7 @@ export class Sound {
     this.muted = false;
     this.voices = new Set();
     this.lastBurst = new Map();
+    this.lastJob = new Map();
     this.tokens = 4;
     this.lastRefill = 0;
     this.elapsed = 0;
@@ -160,6 +168,7 @@ export class Sound {
     gain.setValueAtTime(current, t);
     gain.linearRampToValueAtTime(muted ? 0 : .66, t + .025);
     if (muted) {
+      this.lastJob.clear();
       for (const sources of this.voices) {
         for (const src of sources) src.stop(t + .026);
       }
@@ -167,7 +176,7 @@ export class Sound {
   }
 
   // A voice groups several short, independently enveloped grains at one position.
-  _shot(pan, compose) {
+  _shot(pan, compose, level = 1) {
     const c = this.ctx;
     if (!c || this.muted || c.state === 'closed' || this.voices.size >= 24) return;
     const out = panNode(c, pan);
@@ -178,7 +187,7 @@ export class Sound {
     const play = (src, tail, at, length, peak, attack) => {
       const env = c.createGain();
       env.gain.setValueAtTime(0, at);
-      env.gain.linearRampToValueAtTime(peak, at + attack);
+      env.gain.linearRampToValueAtTime(peak * level, at + attack);
       env.gain.exponentialRampToValueAtTime(.00001, at + length);
       tail.connect(env).connect(out);
       sources.add(src);
@@ -195,22 +204,180 @@ export class Sound {
       src.start(at, ...(src.buffer ? [random(0, 1.5)] : []));
       src.stop(at + length);
     };
-    const grit = (delay, hz, length, peak, q = .8) => {
+    const grit = (delay, hz, length, peak, q = .8, endHz = hz, attack = Math.min(.012, length * .05)) => {
       const src = c.createBufferSource();
       src.buffer = this.noise;
       const band = filter(c, 'bandpass', hz, q);
+      const at = start + delay;
+      if (endHz !== hz) {
+        band.frequency.setValueAtTime(hz, at);
+        band.frequency.exponentialRampToValueAtTime(endHz, at + length * .52);
+      }
       src.connect(band);
-      play(src, band, start + delay, length, peak, Math.min(.012, length * .05));
+      play(src, band, at, length, peak, attack);
     };
-    const ping = (delay, hz, endHz, length, peak, type = 'sine') => {
+    const ping = (delay, hz, endHz, length, peak, type = 'sine', attack = .003) => {
       const src = c.createOscillator();
       src.type = type;
       const at = start + delay;
       src.frequency.setValueAtTime(hz, at);
       src.frequency.exponentialRampToValueAtTime(endHz, at + length * .52);
-      play(src, src, at, length, peak, .003);
+      play(src, src, at, length, peak, attack);
     };
     compose(grit, ping);
+  }
+
+  // Central Market impacts arrive on contact, independently of the tool loops.
+  job({ type, kind, chain = 1, power = .8 } = {}) {
+    if (!this.ctx || this.muted || this.ctx.state === 'closed' || !Object.hasOwn(jobIntervals, type)) return;
+    const now = this.ctx.currentTime;
+    if (now - (this.lastJob.get(type) ?? -1) < jobIntervals[type]) return;
+    const priority = ['warning', 'collapse', 'escape', 'caught', 'cash'].includes(type);
+    if (!priority && this.voices.size >= 18) return;
+    this.lastJob.set(type, now);
+
+    const force = clamp(power || 0);
+    const p = random(.94, 1.06);
+    this._shot(priority ? 0 : random(-.22, .22), (grit, ping) => {
+      switch (type) {
+        case 'hit':
+          ping(0, 174 * p, 78 - 32 * force, .32, .3);
+          grit(0, 320, .34, .78);
+          if (kind === 'metal') {
+            grit(0, 2180, .092, .66);
+            ping(.002, 439 * p, 418 * p, .88, .12);
+            ping(.003, 1163 * p, 1152 * p, .63, .062);
+            ping(.009, 2010 * p, 1970 * p, .29, .038);
+          } else if (kind === 'glass' || kind === 'crystal') {
+            grit(0, 3350, .19, .66);
+            for (let i = 0; i < 5; i++) {
+              const hz = random(1280, 3690);
+              ping(i * random(.015, .048), hz, hz * .99, random(.3, .62), .104 / (1 + i));
+            }
+          } else if (kind === 'stone' || kind === 'brick') {
+            grit(0, 890, .23, .83);
+            for (let i = 1; i <= 4; i++) grit(i * random(.03, .06), random(260, 950), .16, .37);
+          } else {
+            // Hollow knock, then dry splinters.
+            ping(0, 332 * p, 195, .19, .16, 'triangle');
+            grit(.002, 1180 * p, .113, .79);
+            grit(.021, 1960 * p, .085, .41);
+            grit(random(.046, .082), 850, .17, .34);
+          }
+          break;
+        case 'charge':
+          grit(0, 1260, .068, .34);
+          grit(0, 190, .59, .52, .69, 940, .22);
+          ping(.014, 68, 162 * p, .55, .13, 'triangle', .21);
+          grit(.24, 1780, .09, .31);
+          break;
+        case 'kick':
+          grit(0, 540, .19, .56, .7, 156);
+          ping(.002, 135 * p, 44, .38, .37);
+          grit(.026, 218, .46, .87);
+          grit(.097, 840, .17, .33);
+          break;
+        case 'cut':
+          grit(0, 2760, .24, .51, 1.2, 880);
+          ping(.004, 1510 * p, 426, .21, .071, 'sawtooth');
+          grit(.044, 1080, .092, .42);
+          ping(.057, 318 * p, 128, .18, .14, 'triangle');
+          break;
+        case 'steam':
+          grit(0, 920, .54, .41, .6, 2190);
+          grit(.01, 3790, 1.42, .37, .55, 1360, .064);
+          grit(.16, 2520, .79, .21, .78, 860, .093);
+          break;
+        case 'splash':
+          grit(0, 360, .56, .81, .51, 1150);
+          grit(.028, 1860, .72, .34, .65, 510, .051);
+          for (let i = 0; i < 6; i++) {
+            const hz = random(240, 1130);
+            ping(.04 + i * random(.037, .072), hz, hz * 2.2, .13, .084 / (1 + .3 * i));
+          }
+          break;
+        case 'vent':
+          grit(0, 1610, .085, .47);
+          ping(.012, 301 * p, 110, .28, .15, 'triangle');
+          grit(.034, 590, 1.27, .83, .52, 111, .075);
+          grit(.049, 1920, .83, .33, 2, 370);
+          break;
+        case 'blast':
+          grit(0, 1780, .15, .91);
+          ping(.003, 153 * p, 36, .64, .41);
+          grit(.008, 420, 1.36, 1.28, .45, 73);
+          ping(.061, 79, 39, 1.16, .24, 'sine', .052);
+          grit(.14, 176, 1.31, .91, .55, 83);
+          for (let i = 1; i <= 4; i++) grit(i * random(.067, .13), random(520, 1850), .19, .29);
+          break;
+        case 'chain': {
+          // Shorter, brighter ricochets pile up as the reaction spreads.
+          const rise = clamp(((chain || 1) - 1) / 7);
+          const hz = (445 + 1040 * rise) * p;
+          ping(0, 140, 58, .24, .18 + .09 * rise);
+          grit(0, hz * 1.9, .18, .49);
+          ping(.006, hz, hz * 1.56, .32, .115, 'triangle');
+          for (let i = 1; i <= 2 + Math.round(3 * rise); i++) {
+            grit(i * (.051 - .03 * rise), random(1040, 2910), .09, .23);
+          }
+          break;
+        }
+        case 'loot':
+          grit(0, 986, .074, .36);
+          ping(.002, 1253 * p, 1228 * p, .29, .095);
+          ping(.041, 2184 * p, 2172 * p, .43, .064);
+          grit(.066, 2680, .12, .18);
+          break;
+        case 'groan':
+          grit(0, 265, 1.47, .58, 1.7, 84, .29);
+          ping(0, 106 * p, 56, 1.42, .16, 'triangle', .27);
+          ping(.128, 329 * p, 189, .86, .057, 'sawtooth', .19);
+          grit(.38, 670, .17, .43);
+          grit(.49, 337, .36, .46);
+          break;
+        case 'warning':
+          for (const at of [0, .208]) {
+            ping(at, 773, 722, .32, .105, 'square', .042);
+            ping(at, 808, 758, .31, .065, 'triangle', .038);
+            grit(at, 1170, .07, .22);
+          }
+          break;
+        case 'collapse':
+          grit(0, 950, .32, .77);
+          ping(.03, 97, 39, 1.44, .33, 'triangle', .12);
+          grit(.035, 390, 1.48, 1.14, .45, 72, .17);
+          for (let i = 0; i < 7; i++) {
+            const at = .16 + i * .12 + random(0, .09);
+            grit(at, random(190, 910), .52, .72 - i * .067);
+            ping(at, random(95, 155), 47, .44, .23 - i * .025);
+          }
+          grit(.79, 212, 1.41, .64, .48, 79, .14);
+          break;
+        case 'escape':
+          // Air rushing past, then a heavy door swinging shut and latching.
+          grit(0, 420, .76, .58, .59, 1750, .18);
+          grit(.303, 244, .72, .89);
+          ping(.303, 185, 52, .47, .28);
+          grit(.37, 1560, .097, .46);
+          ping(.383, 672, 623, .46, .064);
+          break;
+        case 'caught':
+          grit(0, 390, .41, .69);
+          ping(0, 176, 64, .97, .17, 'sawtooth', .073);
+          ping(.005, 183, 59, 1.04, .12, 'triangle', .08);
+          ping(.26, 111, 44, .59, .27);
+          break;
+        case 'cash':
+          // Drawer spring, register bell and loose change.
+          grit(0, 590, .21, .58);
+          ping(0, 285, 161, .17, .13, 'triangle');
+          grit(.092, 1350, .12, .42);
+          ping(.095, 1566, 1559, 1.14, .102);
+          ping(.095, 3418, 3399, .54, .046);
+          for (let i = 0; i < 4; i++) grit(.17 + i * random(.026, .053), random(1650, 3360), .09, .18);
+          break;
+      }
+    }, .46 + .54 * force);
   }
 
   _trigger(tool) {

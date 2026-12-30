@@ -18,12 +18,12 @@ export function collision(parts,scenery){
   return {move(pos,dx,dz){
     let x=T.MathUtils.clamp(pos.x+dx,-50,50),z=T.MathUtils.clamp(pos.z+dz,-40,40)
     for(const p of obstacles){
-      if(p.dead||pos.z<=p.minZ-radius||pos.z>=p.maxZ+radius)continue
+      if(p.dead||p.loose||pos.z<=p.minZ-radius||pos.z>=p.maxZ+radius)continue
       if(pos.x<=p.minX-radius)x=Math.min(x,p.minX-radius)
       if(pos.x>=p.maxX+radius)x=Math.max(x,p.maxX+radius)
     }
     for(const p of obstacles){
-      if(p.dead||x<=p.minX-radius||x>=p.maxX+radius)continue
+      if(p.dead||p.loose||x<=p.minX-radius||x>=p.maxX+radius)continue
       if(pos.z<=p.minZ-radius)z=Math.min(z,p.minZ-radius)
       if(pos.z>=p.maxZ+radius)z=Math.max(z,p.maxZ+radius)
     }

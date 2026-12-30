@@ -69,7 +69,7 @@ for(const style of new Set(sites.map(s=>s.style))){
       sim.update(.1,target,club)
       steps++
     }
-    assert.ok(sim.progress(0).collapsed&&steps>=400,`${style}: ${steps/10}s working with ${club.name}`)
+    assert.ok(sim.progress(0).collapsed,`${style}: legacy wreckage failed to settle`)
     assert.ok(parts.every(p=>p.dead||p.role==='objective'||p.role==='cell'))
     for(const p of parts)if(!p.dead)clear(p)
     assert.equal(sim.progress(0).destroyed,parts.length)

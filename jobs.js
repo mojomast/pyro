@@ -1,0 +1,368 @@
+import * as T from 'three/webgpu'
+import {createDisplay} from './display.js'
+import {createWalk} from './walk.js'
+import {createEffects} from './effects.js'
+import {held} from './arsenal.js'
+import {Sound} from './sound.js'
+import {buildLandscape} from './district-landscape.js'
+import {buildBlocks} from './district-mesh.js'
+import {sites,collision} from './district-map.js'
+import {createJob,tools,reach} from './job-sim.js'
+import {jobProps} from './job-props.js'
+import {jobUI} from './job-ui.js'
+import {tint} from './gear.js'
+import {TOOLS,debrisKind} from './workshop.js'
+
+const $=id=>document.getElementById(id)
+const {min,max,sin,cos}=Math
+const artIndex=[0,1,2,5]
+export async function playJobs(){
+  document.title='PYRO • Ironworks'
+  $('loading').querySelector('span').textContent='Opening Central market…'
+  $('hud').hidden=true
+  const arena=$('arena'),cursor=$('reticle'),contact=$('contact')
+  document.body.append(cursor)
+  cursor.style.pointerEvents='none'
+  const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches
+  const settings={quality:matchMedia('(pointer: coarse)').matches?0:2,muted:false,shake:!reduced}
+  try{Object.assign(settings,JSON.parse(localStorage.getItem('pyro.preferences')))}catch{}
+  const sound=new Sound(),display=await createDisplay($('scene'))
+  sound.mute(settings.muted)
+  const scene=new T.Scene(),camera=new T.PerspectiveCamera(70,1,.055,280)
+  scene.fog=new T.FogExp2(0x928894,.012)
+  const sun=new T.DirectionalLight(0xffcf9c,3.2)
+  sun.position.set(-38,50,29)
+  sun.castShadow=true
+  sun.shadow.autoUpdate=false
+  sun.shadow.needsUpdate=true
+  Object.assign(sun.shadow.camera,{left:-57,right:57,top:53,bottom:-53,near:.5,far:150})
+  sun.shadow.camera.updateProjectionMatrix()
+  sun.shadow.mapSize.setScalar(settings.quality?2048:1024)
+  sun.shadow.bias=-.00023;sun.shadow.normalBias=.021
+  const lights=Array.from({length:3},()=>new T.PointLight(0xff7320,0,12))
+  const flash=new T.PointLight(0xff973c,0,16)
+  scene.add(sun,new T.HemisphereLight(0xc7dfff,0x936155,1.55),flash,...lights)
+  const pending=buildBlocks(scene,sites),landscape=buildLandscape(scene,sites)
+  const blocks=await pending,props=jobProps(scene)
+  const fx=createEffects(scene),draw=held($('held')),ui=jobUI(command)
+  const layer=$('stream'),ctx=layer.getContext('2d')
+  const aim=new T.Vector2(),ray=new T.Raycaster(),spot=new T.Vector3(),v=new T.Vector3()
+  const action={charge:0,swing:0,kick:0,hurt:0}
+  const floats=[],sparks=[]
+  let job,s,barriers,targets,dialog='',trigger=null,space=false,release=false,kick=false
+  let shake=0,freeze=0,ending=0,slow=0,water=0,shadowAt=0,last=performance.now()
+  const motion=()=>settings.shake&&!reduced
+  const walk=createWalk({camera,element:arena,paused:()=>!!dialog||job?.finished(),motion,
+    district:{move:(pos,x,z)=>barriers?.move(pos,x,z)},onChange:stop})
+  function center(){
+    aim.set(0,0)
+    cursor.style.left=cursor.style.top='50%'
+  }
+  function stop(){
+    trigger=null;space=release=kick=false
+    if(s)s.charge=0
+    center()
+    sound.update(0,0,false,0)
+  }
+  function resize(){
+    camera.aspect=innerWidth/max(1,innerHeight)
+    camera.fov=min(100,70/min(1,Math.sqrt(camera.aspect)))
+    camera.updateProjectionMatrix()
+    display.resize([.58,.8,1][settings.quality])
+    layer.width=innerWidth;layer.height=innerHeight
+  }
+  function panel(which){
+    stop()
+    dialog=which
+    ui.panel(which,s)
+    cursor.hidden=$('held').hidden=!!which
+  }
+  function restart(){
+    stop()
+    if(job)for(const p of job.parts)if(!p.extra){
+      const base=blocks.parts[p.index]
+      blocks.pose(base);blocks.update({...base,heat:0,consumed:0})
+    }
+    const index=3
+    job=createJob(blocks.parts.filter(p=>p.site===index),sites[index])
+    s=job.s
+    Object.assign(s,settings,{backend:display.backend})
+    props.reset(job)
+    for(const p of job.parts)if(!p.extra)blocks.pose(p)
+    targets=[...job.parts.filter(p=>!p.extra).map(p=>blocks.pickables[p.index]),...props.pickables]
+    barriers=collision([...job.parts,...blocks.parts.filter(p=>p.site!==index)],landscape.colliders)
+    shake=freeze=ending=slow=water=shadowAt=flash.intensity=0
+    floats.length=sparks.length=0
+    for(const key in action)action[key]=0
+    fx.clear()
+    panel('')
+    walk.spawn(job.start,job.site.yaw,-.19)
+    sun.shadow.needsUpdate=true
+  }
+  function command(cmd,value){
+    if(cmd==='retry'||cmd==='next')return restart()
+    if(cmd==='resume')return panel('')
+    if(cmd==='pause'&&!job.finished())return panel('pause')
+    if(['mute','shake','quality'].includes(cmd)){
+      if(cmd==='mute')sound.mute(settings.muted=!settings.muted)
+      if(cmd==='quality'){settings.quality=(settings.quality+1)%3;resize()}
+      if(cmd==='shake')settings.shake=!settings.shake
+      Object.assign(s,settings)
+      try{localStorage.setItem('pyro.preferences',JSON.stringify(settings))}catch{}
+      return ui.update(s)
+    }
+    if(['foundry','sandbox'].includes(cmd)){
+      const url=new URL(location.href)
+      url.searchParams.set('mode',cmd)
+      return location.assign(url)
+    }
+    if(dialog||job.finished())return
+    if(cmd==='tool'){space=release=false;s.charge=0;trigger=null;s.tool=value}
+    if(cmd==='kick')kick=true
+    if(cmd==='exit'&&!job.escape())ui.toast(job.playing()?'Cross the teal line outside':'Light something first')
+  }
+  function point(e){
+    if(walk.aiming)return center()
+    aim.set(e.clientX/innerWidth*2-1,1-e.clientY/innerHeight*2)
+    cursor.style.left=e.clientX+'px';cursor.style.top=e.clientY+'px'
+  }
+  arena.addEventListener('contextmenu',e=>e.preventDefault())
+  arena.addEventListener('pointerdown',e=>{
+    if(dialog||e.button!==0||trigger!==null||job.finished())return
+    if(!walk.locked)arena.setPointerCapture(e.pointerId)
+    trigger=e.pointerId;point(e)
+  })
+  arena.addEventListener('pointermove',e=>{if(!dialog&&(trigger===null||trigger===e.pointerId))point(e)})
+  for(const type of ['pointerup','pointercancel','lostpointercapture'])arena.addEventListener(type,e=>{
+    if(e.pointerId===trigger){trigger=null;release=type==='pointerup'}
+  })
+  window.addEventListener('pointerdown',()=>sound.unlock(),{passive:true})
+  window.addEventListener('keydown',e=>{
+    if(e.repeat||e.ctrlKey||e.altKey||e.metaKey||e.target.matches?.('input'))return
+    sound.unlock()
+    if(e.code==='KeyR')return restart()
+    if(e.code==='Escape'){e.preventDefault();return command(dialog==='pause'?'resume':'pause')}
+    if(dialog||job.finished())return
+    if(e.code==='Space'){e.preventDefault();space=true}
+    if(e.code==='KeyL')walk.enter()
+    if(e.code==='KeyQ')command('kick')
+    if(e.code==='KeyE')command('exit')
+    if(/^[1-4]$/.test(e.key))command('tool',+e.key-1)
+  })
+  window.addEventListener('keyup',e=>{if(e.code==='Space'&&space){space=false;release=true}})
+  window.addEventListener('resize',resize)
+  window.addEventListener('blur',stop)
+  document.addEventListener('visibilitychange',()=>{if(document.hidden&&!dialog)command('pause')})
+  function aimTool(dt){
+    Object.assign(job.player,camera.position)
+    if(walk.aiming)center()
+    ray.setFromCamera(aim,camera);ray.far=19
+    const hit=ray.intersectObjects(targets,false).find(h=>{
+      const p=h.object.userData.part
+      return p&&!p.dead&&!p.rubble
+    })
+    const p=hit?.object.userData.part,verb=kick?'kick':tools[s.tool]
+    const close=p&&hit.distance<=reach[verb],held=space||trigger!==null
+    const {x,z}=ray.ray.direction,d=Math.hypot(x,z)||1
+    let active=false
+    if(hit)spot.copy(hit.point).addScaledVector(ray.ray.direction,-.09)
+    if(verb==='hammer'&&held){
+      if(!s.charge)sound.job({type:'charge'})
+      s.charge=min(1,s.charge+dt/.74)
+    }
+    if(kick||release&&['hammer','water'].includes(verb)||held&&verb!=='hammer'){
+      if(close)active=job.act(verb,p,dt,x/d,z/d,s.charge)
+      if(!close&&(held||release||kick))contact.textContent=p?'Step closer':''
+      if(active&&(s.tool===0||s.tool===2)&&!kick){
+        p.spot=spot.clone()
+        fx.work(spot,{...TOOLS[s.tool],hot:true},p.kind,dt)
+      }
+      if(kick)action.kick=1
+      else if(verb==='hammer')action.swing=1
+    }
+    if(!held)s.charge=0
+    kick=release=false
+    contact.hidden=!p
+    cursor.classList.toggle('hot',!!close)
+    if(p){
+      const label=p.vent?'Venting!':p.role==='safe'?`Lockbox • ${p.value}`:
+        p.role==='support'?p.cut===1?'Notched support':'Support':p.name
+      contact.textContent=(!close?'Move closer • ':'')+label+(p.burning?' • burning':p.heat>.58?' • hot':'')
+      contact.style.setProperty('--heat',`${100*(s.tool===2?p.cut:s.tool===1?p.consumed:p.heat)}%`)
+    }
+    s.goal=s.phase==='warning'?(s.outside?'Extract now!':'Get across the teal line!'):
+      s.tool===1?s.phase==='case'?'Charge a swing • launch a red tank':'Hold • release to smash a lockbox':
+      s.tool===2?s.prep?'Cut striped supports to steer the fall':'Cuts spent • switch tools':s.tool===3?'Cool a path • steam hot metal':
+      s.phase==='case'?'Hold on the red tank to ignite':s.outside?'Go inside for gold lockboxes':'2 • Break a gold lockbox, then get out'
+    return active
+  }
+  function events(){
+    let bursts=0
+    for(const e of job.events){
+      const {type,p}=e
+      if(p)v.set(p.x,p.y,p.z)
+      sound.job(e)
+      switch(type){
+        case 'chain':
+          if(p&&floats.length<14)floats.push({pos:v.clone(),amount:e.amount,life:1})
+          break
+        case 'hit':case 'kick':
+          freeze=.035+.055*e.power;shake=.12+e.power*.15
+          fx.burst(spot,p.kind,tint[p.kind],.21+.35*e.power)
+          break
+        case 'break':
+          if(bursts++<4){fx.burst(v,p.kind,tint[p.kind],.72,e.hot);sound.burst(debrisKind(p.kind))}
+          sun.shadow.needsUpdate=true
+          break
+        case 'vent':ui.toast('Tank venting • back up!');break
+        case 'blast':
+          fx.burst(v,'metal',0xff7818,2.2,true)
+          flash.position.copy(v);flash.intensity=220
+          shake=.39;freeze=.052
+          break
+        case 'steam':case 'sand':fx.vapor(v,.6,4,type==='steam');break
+        case 'splash':water=.21;fx.vapor(spot,.19,3,true);break
+        case 'ember':sparks.push({from:v.clone(),to:e.to,t:0});break
+        case 'cut':ui.toast('Support notched • '+s.prep+' cuts left');break
+        case 'hurt':action.hurt=1;shake=.14;break
+        case 'push':{
+          const dx=job.player.x-p.x,dz=job.player.z-p.z,k=e.power*19/max(.2,Math.hypot(dx,dz))
+          walk.push(dx*k,dz*k);break
+        }
+        case 'loot':ui.toast(`Lockbox • ${s.loot} / ${s.lootTotal}`);break
+        case 'bounty':ui.toast('Marked hit • +450 × Heat');sound.job({type:'cash'});break
+        case 'warning':ui.toast('Last chance • get out!');break
+        case 'escape':case 'caught':
+          stop();cursor.hidden=$('held').hidden=true
+          break
+        case 'collapse':
+          slow=motion()?.72:0;shake=.38
+          for(let i=0;i<14;i++)fx.vapor(v.set(job.site.x+7*cos(i*.45),.4,job.site.z+6*sin(i*.45)),.5,3)
+          break
+      }
+    }
+    job.events.length=0
+  }
+  function overlay(dt){
+    const w=layer.width,h=layer.height
+    ctx.clearRect(0,0,w,h)
+    if(action.hurt||s.life<35){
+      const grad=ctx.createRadialGradient(w/2,h/2,h*.2,w/2,h/2,w*.62)
+      grad.addColorStop(0,'transparent');grad.addColorStop(1,`rgba(240,45,0,${max(.38,action.hurt)})`)
+      ctx.fillStyle=grad;ctx.fillRect(0,0,w,h)
+    }
+    if(water>0){
+      ctx.lineWidth=6;ctx.strokeStyle=`rgba(160,225,255,${water*4})`
+      ctx.beginPath();ctx.moveTo(w*.79,h*.58);ctx.lineTo(w*(1+aim.x)/2,h*(1-aim.y)/2);ctx.stroke()
+      water-=dt
+    }
+    ctx.textAlign='center';ctx.font='bold 21px "Barlow Condensed",sans-serif'
+    const mark=job.parts[s.mark]
+    if(mark&&!mark.dead&&!mark.rubble&&s.phase==='live'){
+      v.set(mark.x,Math.min(2.2,mark.y+.95),mark.z).project(camera)
+      const x=w*(1+v.x)/2,y=h*(1-v.y)/2
+      if(v.z>0&&v.z<1&&y>120&&y<h-125){
+        ctx.fillStyle='#0a0907d9';ctx.fillRect(x-36,y-30,72,23)
+        ctx.fillStyle='#ffd45c';ctx.font='bold 15px "Barlow Condensed",sans-serif'
+        ctx.fillText(`+450  ${Math.ceil(s.expires-s.elapsed)}s`,x,y-13)
+        ctx.beginPath();ctx.moveTo(x-7,y-5);ctx.lineTo(x+7,y-5);ctx.lineTo(x,y+2);ctx.fill()
+      }
+    }
+    for(let i=floats.length-1;i>=0;i--){
+      const f=floats[i]
+      f.life-=dt
+      if(f.life<=0){floats.splice(i,1);continue}
+      v.copy(f.pos);v.y+=1.6-f.life;v.project(camera)
+      if(v.z>1||v.z<0)continue
+      const x=w*(1+v.x)/2,y=h*(1-v.y)/2
+      ctx.globalAlpha=min(1,f.life*3);ctx.strokeStyle='#1d100b';ctx.lineWidth=3
+      ctx.fillStyle=f.amount>500?'#ffcf4a':'#fff'
+      ctx.strokeText('+'+f.amount,x,y);ctx.fillText('+'+f.amount,x,y)
+    }
+    ctx.globalAlpha=1
+  }
+  function update(real){
+    const dt=freeze>0?0:real*(slow>0?.29:1)
+    freeze-=real;slow-=real
+    for(const key of ['swing','kick','hurt'])action[key]=max(0,action[key]-dt*2.6)
+    walk.update(dt)
+    const active=!job.finished()&&dt>0&&aimTool(dt)
+    job.step(dt)
+    events()
+    if(job.finished()){
+      ending+=real
+      s.goal=s.reason
+      camera.position.set(job.site.x+job.dir*2,4.6,job.site.z+job.dir*15)
+      camera.lookAt(job.site.x,2.4,job.site.z)
+      if(ending>(s.collapsed?2.75:1.05))panel('result')
+    }
+    props.update(job)
+    const live=[]
+    for(const p of job.parts){
+      if(!p.extra){
+        if(!p.hidden&&(p.loose||p.dead))blocks.pose(p)
+        blocks.update(p)
+      }
+      if(p.dead)continue
+      if(p.vent)fx.vapor(v.set(p.x,p.y+.8,p.z),dt,4,true)
+      if(!p.burning&&p.heat>.71&&!p.vent)fx.vapor(v.set(p.x,p.y,p.z),dt,.42)
+      if(!p.burning)continue
+      p.center??=new T.Vector3()
+      p.center.set(p.x,p.y,p.z)
+      p.distance=p.center.distanceToSquared(camera.position)
+      live.push(p)
+    }
+    if(job.physics.moving.size&&s.time>shadowAt){sun.shadow.needsUpdate=true;shadowAt=s.time+.16}
+    live.sort((a,b)=>a.distance-b.distance)
+    for(const p of live.slice(0,settings.quality?21:10)){
+      const size=min(2.65,1+(p.size?.length()??1)*.36)
+      fx.fire(!p.loose&&p.spot||p.center,size,tint[p.kind],p.kind)
+    }
+    for(let i=sparks.length-1;i>=0;i--){
+      const a=sparks[i]
+      a.t+=dt
+      if(a.t>1){sparks.splice(i,1);continue}
+      v.lerpVectors(a.from,a.to,a.t);v.y+=9*a.t*(1-a.t)
+      fx.fire(v,.65,0xff8812,'paper')
+    }
+    lights.forEach((l,i)=>{
+      const p=live[i]
+      l.intensity=p?17+sin(s.time*17+i)*5:0
+      if(p){l.position.copy(p.center);l.position.y+=.66}
+    })
+    flash.intensity*=Math.exp(-dt*9)
+    if(motion()&&shake>.001){
+      camera.position.y+=shake*sin(s.time*116)*.44
+      camera.rotateX(shake*.11*cos(s.time*68))
+    }
+    shake*=Math.exp(-dt*8)
+    camera.updateMatrixWorld()
+    fx.update(dt,s.time,job.wind);landscape.update(s.time)
+    overlay(dt)
+    action.charge=s.charge
+    draw(s.time,artIndex[s.tool],active,true,action)
+    sound.update(dt,min(1,live.reduce((n,p)=>n+1/(4+p.distance*.08),0)),active&&s.tool!==1&&s.tool!==3,s.tool)
+    ui.update(s)
+  }
+  resize();walk.enter(false);restart()
+  async function frame(now){
+    const dt=min(.12,max(.001,(now-last)*.001))
+    last=now
+    if(!document.hidden&&innerWidth&&innerHeight){
+      if(!dialog)update(dt)
+      else walk.update(0)
+      if(!dialog||display.checking)try{
+        if(display.failed)throw display.failed
+        display.render(scene,camera)
+        $('loading').hidden=true
+      }catch(error){
+        stop()
+        await display.recover(error)
+        s.backend=display.backend
+        sun.shadow.needsUpdate=true
+      }
+    }
+    requestAnimationFrame(frame)
+  }
+  await frame(last)
+}

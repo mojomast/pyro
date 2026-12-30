@@ -1,0 +1,218 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {jobModel} from './job-model.js'
+import {createJob} from './job-sim.js'
+
+const site={name:'Central market',style:'market',x:30,z:17,yaw:Math.PI}
+const source=jobModel(site)
+const market=()=>createJob(source,site)
+const supports=job=>job.parts.filter(p=>p.role==='support')
+const approach=(job,p)=>Object.assign(job.player,{x:p.x,z:p.minZ-.5})
+const seen=(job,type,part)=>job.events.some(e=>e.type===type&&(!part||e.p===part))
+
+function until(job,condition,seconds){
+  for(let i=0;i<seconds*20&&!condition()&&!job.finished();i++)job.step(.05)
+  assert.ok(condition(),`Expected ${condition} within ${seconds}s (phase: ${job.s.phase})`)
+}
+
+test('Central market loads the packed shell in world space',()=>{
+  const job=market()
+  assert.equal(job.s.site,site.name)
+  assert.equal(supports(job).length,8)
+  assert.ok(source.some(p=>p.role==='objective'&&p.kind==='metal'&&/chiller/.test(p.name)))
+  assert.ok(source.some(p=>p.role==='cell'&&p.name==='Empty tank'))
+  const first=source[0]
+  assert.equal(first.name,'Corner pier 1')
+  assert.ok(first.x>site.x&&first.z<site.z)
+  for(const p of source){
+    assert.ok(p.minX<p.x&&p.x<p.maxX&&p.minY<p.y&&p.y<p.maxY&&p.minZ<p.z&&p.z<p.maxZ,p.name)
+  }
+})
+
+test('A kicked crate moves before contact damages the lockbox down the aisle',()=>{
+  const job=market()
+  const crate=job.parts.find(p=>p.role==='fuel'&&p.x>site.x&&p.z<site.z)
+  const safe=job.parts.find(p=>p.role==='safe'&&p.x>site.x&&p.z<site.z)
+  const z=crate.z,minZ=crate.minZ
+  approach(job,crate)
+  assert.ok(job.act('kick',crate,0,0,1))
+  assert.ok(crate.loose&&seen(job,'launch',crate))
+  assert.equal(safe.consumed,0)
+  assert.ok(!seen(job,'impact'))
+  until(job,()=>seen(job,'impact',safe),3)
+  assert.ok(crate.z>z&&crate.minZ>minZ)
+  assert.ok(safe.consumed>0)
+})
+
+test('Charging the hammer increases damage and launch speed',()=>{
+  function strike(charge){
+    const job=market(),post=supports(job)[0]
+    approach(job,post)
+    job.act('torch',post,1)
+    assert.ok(job.act('hammer',post,0,0,1,charge))
+    const damage=post.consumed
+    job.step(1)
+    const crate=job.parts.find(p=>p.role==='fuel')
+    approach(job,crate)
+    assert.ok(job.act('hammer',crate,0,0,1,charge))
+    return {damage,speed:crate.body.velocity.z}
+  }
+  const tap=strike(0),full=strike(1)
+  assert.ok(full.damage>tap.damage&&tap.damage>0)
+  assert.ok(full.speed>tap.speed&&tap.speed>0)
+})
+
+test('Three prep cuts weaken distinct supports without running the clock',()=>{
+  const job=market(),posts=supports(job),clock=job.s.seconds
+  assert.equal(job.s.prep,3)
+  assert.ok(!job.escape())
+  for(const p of posts.slice(0,3)){
+    approach(job,p)
+    assert.ok(job.act('cutter',p,2))
+    assert.ok(p.consumed>0&&!p.dead&&seen(job,'cut',p))
+    assert.ok(!job.act('cutter',p,2))
+  }
+  approach(job,posts[3])
+  assert.ok(!job.act('cutter',posts[3],2))
+  job.step(10)
+  assert.equal(job.s.prep,0)
+  assert.equal(job.s.prepUsed,3)
+  assert.equal(job.s.phase,'case')
+  assert.equal(job.s.seconds,clock)
+  assert.equal(job.s.lost,0)
+})
+
+test('Fire spreads without further input and staying next to it can kill the player',()=>{
+  const job=market(),post=supports(job).find(p=>p.z>site.z)
+  approach(job,post)
+  assert.ok(job.act('torch',post,1))
+  assert.ok(post.burning&&job.playing())
+  until(job,()=>job.parts.some(p=>p!==post&&p.burning),20)
+  assert.ok(post.consumed>0&&job.s.fire>0)
+  until(job,job.finished,40)
+  assert.equal(job.s.phase,'caught')
+  assert.ok(seen(job,'hurt')&&seen(job,'caught'))
+  assert.equal(job.s.life,0)
+  assert.ok(job.s.bank<job.s.score)
+  assert.ok(!job.escape())
+})
+
+test('A charged tank vents, travels and blasts nearby parts loose',()=>{
+  const job=market(),tank=job.parts.find(p=>p.extra&&p.role==='cell'&&p.z<site.z)
+  approach(job,tank)
+  const z=tank.z
+  assert.ok(job.act('hammer',tank,0,0,1,1))
+  assert.ok(seen(job,'vent',tank)&&!seen(job,'blast'))
+  until(job,()=>seen(job,'blast',tank),5)
+  assert.ok(tank.dead&&tank.z>z)
+  assert.ok(job.parts.some(p=>p!==tank&&p.loose))
+})
+
+test('Water cools hot metal, generates steam and spends one charge per spray',()=>{
+  const job=market(),chiller=job.parts.find(p=>p.role==='objective')
+  const water=job.s.water
+  approach(job,chiller)
+  job.act('torch',chiller,1)
+  assert.ok(chiller.heat>0&&!chiller.burning)
+  assert.ok(job.act('water',chiller))
+  assert.ok(seen(job,'steam',chiller)&&seen(job,'push'))
+  assert.ok(chiller.wet>0&&chiller.heat===0)
+  assert.ok(!job.act('water',chiller))
+  assert.equal(job.s.water,water-1)
+})
+
+test('Quenching hot glass breaks it; idle heat and chain decay while points remain',()=>{
+  const job=market(),pane=job.parts.find(p=>p.role==='window')
+  const base=job.s.heat
+  approach(job,pane)
+  job.act('torch',pane,1)
+  assert.ok(!pane.dead&&pane.heat>0)
+  job.act('water',pane)
+  assert.ok(pane.dead&&seen(job,'break',pane)&&!seen(job,'steam'))
+  const score=job.s.score
+  assert.ok(score>0&&job.s.heat>base&&job.s.chain>0)
+  until(job,()=>job.s.heat===base&&job.s.chain===0,30)
+  assert.equal(job.s.score,score)
+})
+
+test('A cracked lockbox pays out once when the player approaches',()=>{
+  const job=market(),safe=job.parts.find(p=>p.role==='safe')
+  const post=supports(job)[0]
+  approach(job,post)
+  job.act('torch',post,1)
+  job.act('water',post)
+  assert.ok(!post.burning&&post.wet>0)
+  Object.assign(job.player,{x:safe.x,z:safe.minZ-2.3})
+  for(let i=0;i<8&&!safe.cracked;i++){
+    job.act('hammer',safe,0,0,1,1)
+    job.step(1)
+  }
+  assert.ok(safe.cracked&&seen(job,'open',safe))
+  assert.equal(job.s.loot,0)
+  const score=job.s.score
+  approach(job,safe)
+  until(job,()=>seen(job,'loot',safe),2)
+  job.step(1)
+  assert.ok(safe.dead&&job.s.score>score)
+  assert.equal(job.s.loot,1)
+})
+
+test('Missing extraction ends a run even when the only fire was extinguished',()=>{
+  const job=market(),post=supports(job)[0]
+  approach(job,post)
+  job.act('torch',post,1)
+  job.act('water',post)
+  job.step(job.s.seconds+1)
+  assert.ok(seen(job,'warning')&&seen(job,'caught'))
+  assert.equal(job.s.phase,'caught')
+  assert.equal(job.s.seconds,0)
+  assert.ok(job.s.life>0&&!job.escape())
+})
+
+test('Five failed supports trigger a warning; extracting outside banks the score',()=>{
+  const job=market(),posts=supports(job)
+  approach(job,posts[0])
+  job.act('torch',posts[0],1)
+  for(const p of posts.slice(0,5)){
+    approach(job,p)
+    for(let i=0;i<12&&!p.dead;i++){
+      job.act('hammer',p,0,0,1,1)
+      job.step(.6)
+    }
+    assert.ok(p.dead,p.name)
+  }
+  assert.ok(job.s.lost>=5&&seen(job,'warning'))
+  assert.equal(job.s.phase,'warning')
+  assert.ok(!job.escape())
+  Object.assign(job.player,job.start)
+  assert.ok(job.escape())
+  assert.equal(job.s.phase,'escaped')
+  assert.ok(job.s.bank>0&&job.s.bank===job.s.score)
+  assert.ok(!job.escape())
+  job.step(.1)
+  assert.ok(job.s.collapsed&&seen(job,'collapse'))
+})
+
+test('Retrying from the same source resets damage, resources, bodies and events',()=>{
+  const job=market(),post=supports(job)[0]
+  const initial={...job.s}
+  approach(job,post)
+  job.act('cutter',post,2)
+  job.act('torch',post,1)
+  job.act('water',post)
+  const prop=job.parts.find(p=>p.role==='prop')
+  approach(job,prop)
+  job.act('kick',prop)
+  job.step(.2)
+  assert.ok(post.consumed&&prop.loose&&job.events.length)
+  const retry=market(),fresh=retry.parts[prop.id]
+  assert.equal(retry.s.phase,'case')
+  assert.equal(retry.s.water,initial.water)
+  assert.equal(retry.s.prep,initial.prep)
+  assert.equal(retry.s.score,0)
+  assert.deepEqual(retry.player,retry.start)
+  assert.equal(retry.events.length,0)
+  assert.notEqual(fresh.body,prop.body)
+  assert.equal(fresh.z,source[prop.id].z)
+  assert.ok(retry.parts.every(p=>!p.dead&&!p.loose&&!p.consumed&&!p.heat&&!p.cut))
+})

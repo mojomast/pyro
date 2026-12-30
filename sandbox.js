@@ -149,8 +149,7 @@ export async function playSandbox(){
       }
       case 'district':case 'foundry':{
         const url=new URL(location.href)
-        if(cmd==='district')url.searchParams.set('mode','district')
-        else url.searchParams.delete('mode')
+        url.searchParams.set('mode',cmd)
         location.assign(url)
         return
       }

@@ -336,6 +336,7 @@ function showError(error){
 const mode=new URLSearchParams(location.search).get('mode')
 if(mode==='sandbox'){
   import('./sandbox.js').then(module=>module.playSandbox()).catch(showError)
-}else if(mode==='district'){
+}else if(mode==='roam'){
   import('./district.js').then(module=>module.playDistrict()).catch(showError)
-}else main().catch(showError)
+}else if(mode==='foundry')main().catch(showError)
+else import('./jobs.js').then(module=>module.playJobs()).catch(showError)

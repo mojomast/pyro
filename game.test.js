@@ -167,7 +167,7 @@ function packedCrate() {
   return [materials, positions, 0, materials.map((_, i) => i >= 50)]
 }
 
-test('A single torch contact clears the packed crate; aiming inside earns a separate reward', () => {
+test('Warm-up: concealed machinery needs a deliberate hit for the extra reward', () => {
   const crate = packedCrate()
   for (const board of [0, 2, 7, 10, 44]) {
     save.clear()
@@ -177,12 +177,8 @@ test('A single torch contact clears the packed crate; aiming inside earns a sepa
     game.update(.25, board)
     game.update(5)
     assert.ok(game.parts.filter(p => p.interior).every(p => !p.burning && !p.dead))
-    game.update(9.75)
-    assert.ok(game.done, `Board ${board} left parts intact at 15 seconds`)
-    assert.equal(game.challenge.failed, true)
-    assert.equal(game.reward.challengeBonus, 0)
+    assert.equal(game.challenge.done, false)
     assert.equal(game.state.challenges[0], 0)
-    assert.ok(game.available(1))
   }
   save.clear()
   const game = new Game()

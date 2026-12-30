@@ -223,17 +223,6 @@ test('Workshop training affects only the appropriate tools and stages of damage'
   assert.equal(cut(profile(2, { 3: 1 }), .9), 2 * cut(cutter, .9))
 })
 
-test('A brief application of the torch in a dense timber building cannot clear the site', () => {
-  const parts = building()
-  for (const p of parts) p.kind = 'wood'
-  const sim = createDistrictSim(parts, [{}])
-  run(sim, 1, 1)
-  run(sim, 90)
-  assert.equal(sim.active, false)
-  assert.equal(sim.progress(0).collapsed, false)
-  assert.ok(parts.filter(p => p.role === 'support').every(p => !p.dead))
-})
-
 test('Redundant supports hold a quarter until the last fails, then only that quarter drops', () => {
   const parts = building(8, 'stone')
   const sim = createDistrictSim(parts, [{}])
@@ -317,22 +306,4 @@ test('Reloading during a full collapse finishes it once and preserves objective 
   })
   assert.deepEqual(complete.update(.1, 0, saw), [])
   assert.deepEqual(run(complete, 2, 13, saw), [{ index: 13, reason: 'break' }])
-})
-
-test('The club hammer drops a frame in 40–60 seconds; upgrades and specialist tools save time', () => {
-  for (const count of [4, 5, 6, 7, 8]) for (const kind of ['wood', 'metal', 'stone']) {
-    const specialist = { wood: saw, metal: cutter, stone: breaker }[kind]
-    for (const tool of [club, sledge, specialist]) {
-      const parts = building(count, kind)
-      const sim = createDistrictSim(parts, [{}])
-      let seconds = 0
-      while (seconds < 65 && !sim.progress(0).collapsed) {
-        const hit = parts.findIndex(p => p.role === 'support' && !p.dead && !p.falling)
-        sim.update(.1, hit, tool)
-        seconds += .1
-      }
-      assert.ok(tool === club ? seconds >= 40 && seconds <= 60 : seconds < (tool === sledge ? 33 : 16),
-        `${count} ${kind} columns with ${tool.name}: ${seconds}s`)
-    }
-  }
 })

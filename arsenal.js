@@ -254,6 +254,67 @@ function saw({c,rect,oval,path,line,bolt,stamp,collar}){
   for(let x=-55;x<215;x+=14)rect(x,234,5,75,'#0d0c0d88',2)
 }
 
+function sprayer({c,rect,path,line,oval,collar,bolt,stamp}){
+  // Adjustable jet nozzle, lance and quick-release coupling.
+  collar(0,5,73,98,brass)
+  collar(0,16,104,64,rubber)
+  for(let x=-42;x<=42;x+=12)rect(x-3,19,6,57,'#090c0f99',3)
+  collar(0,61,108,15,blue)
+  oval(0,5,36,6,steel);oval(0,4,25,4,'#101621')
+  collar(0,99,43,166,steel)
+  collar(0,108,53,17,brass)
+  collar(0,229,84,76,brass)
+  for(let y=237;y<271;y+=10)collar(0,y,92,7,brass)
+  // Hose ferrule, trigger guard and pistol grip.
+  collar(0,782,81,181,rubber)
+  collar(0,786,114,89,brass)
+  for(let y=818;y<865;y+=13)collar(0,y,119,9,steel)
+  const guard='M-74 446Q-149 450 -149 507V669Q-149 719 -50 719'
+  line(guard,39,'#111824');line(guard,24,'#515c61')
+  path('M-93 475H-38L-75 627L-104 632Z',yellow,-104,66)
+  collar(0,474,135,331,rubber)
+  for(let y=532;y<775;y+=27)collar(0,y,141,14,iron)
+  collar(0,763,171,45,blue)
+  rect(-117,284,234,231,blue,49)
+  collar(0,285,162,32,iron);collar(0,494,179,30,iron)
+  for(const x of [-88,88]){
+    bolt(x,324,9);bolt(x,473,9)
+  }
+  // Enamel pressure dial with a red overpressure sector.
+  oval(0,397,86,86,rubber);oval(0,391,80,80,steel);oval(0,391,68,68,'#e1ebe1')
+  c.save();c.translate(0,391);c.rotate(-2.25)
+  for(let i=0;i<=18;i++){
+    rect(-2,-63,4,i%3?8:16,i<15?'#143049':'#c12f14')
+    c.rotate(.25)
+  }
+  c.restore()
+  stamp(0,433,'BAR',18,'#143049')
+  path('M-14 403L28 347L-2 412Z','#c42c12');bolt(0,391,8)
+  path('M-23 367Q-9 354 0 337Q9 354 23 367Q0 376 -23 367','#ffffff70')
+}
+
+function boot({rect,path,line,oval}){
+  const leather=['#301e16','#ac713f','#c59057','#794729','#341e17']
+  // Trouser leg and reflective tape behind the padded ankle.
+  path('M-121 384H126L231 1240H-238Z',['#10151c','#34404e','#222832','#11151a'],-195,398)
+  path('M-134 556L150 602L-94 620L-154 734L-61 639L161 732L-148 705Z','#0a101956')
+  path('M-170 752L175 715L187 812L-184 850Z',yellow,-180,361)
+  path('M-175 774L178 737L184 790L-180 828Z',steel,-180,361)
+  path('M-135 95Q-123 0 -8 0Q119 0 134 95L124 403H-128Z',rubber,-135,270)
+  for(let y=98;y<352;y+=37)rect(-140,y,280,24,iron,7)
+  path('M-124 116Q-112 23 0 23Q110 23 123 116L114 360L147 470Q0 547 -144 470L-112 360Z',leather,-126,255)
+  path('M-124 127Q-121 17 0 17Q118 17 124 127Q0 94 -124 127',iron,-122,245)
+  line('M-122 129Q0 97 122 129',7,'#dca64b')
+  path('M-53 163Q0 140 53 163L79 433H-79Z',rubber,-65,130)
+  for(let y=182;y<391;y+=49){
+    for(const x of [-69,69])oval(x,y,14,14,brass)
+    const lace=`M-69 ${y}l138 49M69 ${y}l-138 49`
+    line(lace,15,'#201711');line(lace,7,'#d19b56')
+  }
+  rect(-156,427,312,98,rubber,37)
+  line('M-139 477Q0 511 139 477',6,'#b27d39')
+}
+
 function glove({c,rect,path,line}){
   const hide=['#43291c','#b07843','#976035','#533524','#2a1c16']
   path('M-3 61L164 -2L317 388H-50Z',iron,0,252)
@@ -291,6 +352,7 @@ const bodies=[
   part(cutter,-85,-32,315,1021),
   part(breaker,-387,203,570,856),
   part(saw,-188,-294,566,1160),
+  part(sprayer,-176,-6,302,976),
 ]
 const club=part(p=>hammer(p,false),-195,-100,390,725)
 const chisel=part(bit,-63,-6,126,306)
@@ -300,6 +362,9 @@ const plate=part(({oval})=>{
 },-234,-234,468,468)
 const disc=part(blade,-258,-258,516,516)
 const hand=part(glove,-97,-148,420,544)
+// Continue the cuff past the bottom of the frame when the arm extends.
+const sleeve=part(({path})=>path('M-48 379H313L465 930H-127Z',iron,0,252),-130,375,600,560)
+const foot=part(boot,-241,-4,482,1250)
 
 function tool(c,index,heavy=true,motion=0,speed=0){
   if(index===3){
@@ -320,7 +385,7 @@ function tool(c,index,heavy=true,motion=0,speed=0){
 export function art(index){
   const c=canvas(216,216)
   const [x,y,s,a]=[[31,20,.244,-.43],[65,50,.197,-.6],[35,24,.218,-.65],
-    [53,26,.194,-.66],[56,64,.188,-.61]][index]
+    [53,26,.194,-.66],[56,64,.188,-.61],[29,19,.249,-.72]][index]
   c.translate(x,y);c.rotate(a);c.scale(s,s)
   tool(c,index)
   return c.canvas.toDataURL()
@@ -347,21 +412,71 @@ function flame(c,t,cut){
 }
 
 const ease=x=>x<0?0:x>1?1:x*x*(3-2*x)
+
+// A short taper traces the arc skipped between the held pose and contact.
+function swingTrail(c,swing){
+  c.save()
+  c.globalAlpha=ease((swing-.76)/.19)
+  c.fillStyle=gradient(c,190,0,645,0,['#fff4ce96','#ffedc533','#fff3ca00'])
+  c.fill(new Path2D('M174 231Q412 -82 849 162Q418 -43 174 255Z M320 224Q525 56 816 209Q518 82 320 235Z'))
+  c.restore()
+}
+
+function chargedHammer(c,time,heavy,charge,swing,reach){
+  // Release is already contact. The first 20 ms stay planted, then the
+  // wrist bounces once before the weight pulls the head down and back.
+  const lift=ease(charge)*(1-reach)
+  const tension=ease((lift-.75)*4)*Math.sin(time*42)
+  const bounce=ease((.95-swing)/.16)*ease((swing-.52)/.27)
+  const settle=ease(swing/.18)*ease((.43-swing)/.25)
+  const s=(heavy?1:1.16)*(1+.08*lift-.07*reach)
+  if(swing>.76)swingTrail(c,swing)
+  c.translate(562-(heavy?7:68)*reach+24*bounce,979-110*lift-(heavy?339:402)*reach+74*bounce+31*settle)
+  c.rotate(-.32+.41*lift+.009*tension-.31*reach+.14*bounce-.05*settle)
+  c.scale(s,s)
+  c.save()
+  c.translate(0,(heavy?-553:-403)-48*lift)
+  tool(c,1,heavy)
+  c.restore()
+  c.rotate(.79*reach-.08*lift)
+  if(lift||reach||settle)sleeve(c)
+  hand(c)
+}
+
 export function held(canvasEl){
   const c=canvasEl.getContext('2d')
   let previous=-1,lastTool=-1,using=false,heavy=true,started=0,stroke=-Infinity,rotation=0,speed=0
-  return (time,index,active,heavyHammer=true)=>{
+  let moving=false,directed=false
+  return (time,index,active,heavyHammer=true,action=null)=>{
     active=Boolean(active)
-    const dt=time-previous,changed=lastTool!==index||heavy!==heavyHammer||dt<0
-    if(!changed&&using===active&&dt<(active?1/70:1/35))return
+    const {charge=0,swing=0,kick=0,hurt=0}=action??{}
+    const motionNow=Boolean(charge||swing||kick||hurt)
+    const dt=time-previous,changed=lastTool!==index||heavy!==heavyHammer||dt<0||directed!==Boolean(action)
+    // An input edge or the last recovery frame can arrive with a frozen clock.
+    if(!motionNow&&!moving&&!changed&&using===active&&dt<(active?1/70:1/35))return
     if(changed||active&&!using)started=time
     if(changed){speed=rotation=0;stroke=-Infinity}
     previous=time;lastTool=index;using=active;heavy=heavyHammer
+    const strike=index===1?ease(swing/.95):0,extend=ease(kick/.9)
+    const reach=Math.max(strike,extend)
+    // The HUD anchors this canvas near 80vw. Bring the striking face or
+    // boot toward the sight without clipping it at the left canvas edge.
+    if(canvasEl.style&&(reach||moving)){
+      canvasEl.style.translate=reach?`calc(${-30*reach}vw + ${29*reach}%) ${-7*reach}vh`:''
+    }
+    moving=motionNow;directed=Boolean(action)
     c.clearRect(0,0,canvasEl.width,canvasEl.height)
     c.save();c.scale(canvasEl.width/900,canvasEl.height/1250)
-    c.translate(Math.sin(time*1.35)*6,Math.sin(time*2.2)*6)
+    const sway=6*(1-reach)
+    c.translate(Math.sin(time*1.35)*sway,Math.sin(time*2.2)*sway)
+    c.save()
+    const flinch=ease(hurt)*(1-reach)
+    c.translate(55*flinch,1170*extend+140*flinch)
+    c.rotate(.13*flinch)
     const age=time-started
-    if(index===1){
+    if(index===1&&action){
+      chargedHammer(c,time,heavy,charge,swing,strike)
+    }else if(index===1){
       // Wind up, strike, rebound, recover. Pivot at the glove, not the head.
       if(active)stroke=time-age%.68
       const phase=Math.min(.68,time-stroke)
@@ -377,9 +492,12 @@ export function held(canvasEl){
       hand(c)
     }else{
       const [x,y,s,a]=[[251,362,1.04,-.24],null,[220,378,1.08,-.41],
-        [217,331,1.12,-.53],[302,546,1.01,-.412]][index]
+        [217,331,1.12,-.53],[302,546,1.01,-.412],[155,383,.94,-.81]][index]
       let motion=0
-      if(active)c.translate(-18,-23)
+      if(active&&index===5){
+        const recoil=14+22*Math.exp(-age*18)
+        c.translate(recoil+2*Math.cos(age*97),recoil+3*Math.sin(age*81))
+      }else if(active)c.translate(-18,-23)
       if(index===3&&active){
         motion=-18*Math.sin(age*2*Math.PI*22)
         c.translate(3*Math.cos(age*117),-motion*.25)
@@ -392,12 +510,22 @@ export function held(canvasEl){
       }
       c.translate(x,y);c.rotate(a);c.scale(s,s)
       tool(c,index,heavy,motion,speed)
-      if(index===0||index===2){
+      if(index===5){
+        c.translate(0,665);c.rotate(.92)
+        sleeve(c);hand(c)
+      }else if(index===0||index===2){
         if(active)flame(c,time,index===2)
         if(index===0){c.translate(171,696);c.scale(1.28,1.28)}
         else c.translate(82,682)
         hand(c)
       }
+    }
+    c.restore()
+    if(extend){
+      c.translate(398-216*extend,1260-1070*extend)
+      c.rotate(-.48+.23*extend)
+      const size=1.27-.27*extend
+      c.scale(size,size);foot(c)
     }
     c.restore()
   }

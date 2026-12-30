@@ -162,6 +162,13 @@ export function createWalk({camera,element,paused,motion,onChange,district,clear
   }
   return {
     enter,exit,update,
+    spawn(at,yaw,pitch=-.17){
+      clear()
+      pos.copy(at)
+      view.set(pitch,yaw,0,'YXZ')
+      update(0)
+    },
+    push(x,z){vx+=x;vz+=z},
     get active(){return active},
     get locked(){return active&&locked()},
     get aiming(){

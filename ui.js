@@ -41,7 +41,7 @@ export function setupUI(game,sound,settings,actions){
   }
   function switchMode(){
     const url=new URL(location.href)
-    if(district)url.searchParams.delete('mode')
+    if(district)url.searchParams.set('mode','foundry')
     else url.searchParams.set('mode','district')
     location.assign(url)
   }
