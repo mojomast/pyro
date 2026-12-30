@@ -69,9 +69,13 @@ function controls(job,style){
     job.step(style==='expert'?.15:.3) // turn and acquire
     if(verb==='hammer')job.step(.74*charge)
     const dx=p.x-player.x,dz=p.z-player.z,d=Math.hypot(dx,dz)||1
+    // Aim at the centre of the visible face. The player can offset the
+    // impact point to add torque; bots always try the straight shot.
+    const scale=1/Math.max(Math.abs(dx)/(p.maxX-p.x),Math.abs(dz)/(p.maxZ-p.z),1)
+    const strike={x:p.x-dx*scale,y:p.y,z:p.z-dz*scale}
     const duration=verb==='torch'||verb==='cutter'?hold:dt
     for(let t=0;t<duration&&available(p)&&!job.finished();t+=dt){
-      if(!job.act(verb,p,dt,dx/d,dz/d,charge))break
+      if(!job.act(verb,p,dt,dx/d,dz/d,charge,strike))break
       job.step(dt)
       if(verb==='torch'&&(p.burning||p.vent||p.kind==='metal'&&p.role==='safe'&&p.heat>.7))break
       if(verb==='cutter'&&p.cut>=1)break

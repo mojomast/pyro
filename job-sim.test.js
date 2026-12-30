@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {jobModel} from './job-model.js'
 import {plan,offers,seedName} from './run.js'
 import {createJob,bountyValue} from './job-sim.js'
+import {nearRubble} from './impacts.js'
 
 const site={name:'Central market',style:'market',x:30,z:17,yaw:Math.PI}
 const source=jobModel(site)
@@ -114,8 +115,46 @@ test('A kicked crate moves before contact damages the lockbox down the aisle',()
   assert.equal(safe.consumed,0)
   assert.ok(!seen(job,'impact'))
   until(job,()=>seen(job,'impact',safe),3)
+  const {point,source}=job.events.find(e=>e.type==='impact'&&e.p===safe)
+  assert.equal(source,crate)
+  assert.ok(point.energy>0&&point.nz<-.9&&Math.abs(point.z-safe.minZ)<.25)
   assert.ok(crate.z>z&&crate.minZ>minZ)
   assert.ok(safe.consumed>0)
+})
+
+test('Opposite edges spin a launched crate in opposite directions without changing launch speed',()=>{
+  function hit(offset){
+    const job=market(),p=job.parts.find(p=>p.role==='fuel')
+    approach(job,p)
+    assert.ok(job.act('hammer',p,0,0,1,1,{x:p.x+offset,y:p.y,z:p.minZ}))
+    assert.ok(p.body.angularVelocity.length()<=12.001)
+    assert.equal(p.body.velocity.z,18)
+    return p.body.angularVelocity.y
+  }
+  assert.ok(hit(-.4)>0&&hit(.4)<0)
+  assert.equal(hit(0),0)
+})
+
+test('Fixed steps agree at 30 and 120 Hz and render between solved poses',()=>{
+  function sample(hz){
+    const job=market(),p=job.parts.find(p=>p.extra&&p.role==='cell')
+    job.physics.launch(p,0,4,-8)
+    for(let i=0;i<hz/10;i++)job.physics.step(1/hz)
+    const b=p.body
+    job.physics.step(1/120)
+    job.physics.interpolate()
+    assert.ok(Math.abs(b.interpolatedPosition.z-(b.previousPosition.z+b.position.z)/2)<1e-6)
+    return b.position.toArray()
+  }
+  assert.deepEqual(sample(30),sample(120))
+})
+
+test('A rotated pier can crush only along its fallen axis',()=>{
+  const {body}=supports(market())[0]
+  const eye={...body.position,x:body.position.x+1.65}
+  assert.equal(nearRubble(body,eye),false)
+  body.quaternion.setFromEuler(0,0,Math.PI/2)
+  assert.equal(nearRubble(body,eye),true)
 })
 
 test('Charging the hammer increases damage and launch speed',()=>{
@@ -361,6 +400,32 @@ test('Five failed supports trigger a warning; extracting outside banks the score
   assert.ok(!job.escape())
   job.step(.1)
   assert.ok(job.s.collapsed&&seen(job,'collapse'))
+  const bank=job.s.bank
+  const panels=job.parts.filter(p=>p.role==='roof'&&!p.dead)
+  assert.ok(panels.some(p=>!p.loose))
+  job.step(1)
+  assert.ok(panels.every(p=>p.loose))
+  assert.equal(job.s.score,bank)
+})
+
+test('Mirroring the prep cuts reverses the order of roof releases',()=>{
+  for(const sign of [-1,1]){
+    const job=market()
+    for(const depth of [-1,1]){
+      const post=supports(job).find(p=>(p.x-site.x)*sign>0&&(p.z-site.z)*depth>0)
+      approach(job,post)
+      assert.ok(job.act('cutter',post,1))
+    }
+    // Isolate the final sequence with all eight roof assemblies intact.
+    Object.assign(job.s,{phase:'escaped',lost:5})
+    const sides=new Map(job.parts.filter(p=>p.role==='roof').map(p=>[p,Math.sign(p.x-site.x)]))
+    job.step(.7)
+    const releases=job.events.filter(e=>e.type==='launch'&&sides.has(e.p))
+    assert.equal(releases.length,8)
+    assert.equal(sides.get(releases[0].p),sign)
+    assert.equal(sides.get(releases.at(-1).p),-sign)
+    assert.ok(releases.at(-1).time>releases[0].time)
+  }
 })
 
 test('Retrying from the same source resets damage, resources, bodies and events',()=>{

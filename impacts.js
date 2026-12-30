@@ -2,6 +2,14 @@
 // collapsing panels pay for rigid-body integration and contact resolution.
 import {Body,Box,Plane,Vec3,World,SAPBroadphase} from 'cannon-es'
 
+const fixed=1/60,local=new Vec3(),worldEye=new Vec3()
+export function nearRubble(body,eye){
+  // Evaluate the eye in the rotated panel's frame. A tipped roof should
+  // not crush someone standing clear of its actual footprint.
+  body.pointToLocalFrame(worldEye.copy(eye),local)
+  const half=body.shapes[0].halfExtents
+  return Math.abs(local.x)<half.x+.35&&Math.abs(local.y)<half.y+.45&&Math.abs(local.z)<half.z+.35
+}
 export function impacts(parts,contact){
   const world=new World({gravity:new Vec3(0,-17,0),allowSleep:true})
   world.broadphase=new SAPBroadphase(world)
@@ -11,6 +19,7 @@ export function impacts(parts,contact){
   floor.quaternion.setFromEuler(-Math.PI/2,0,0)
   world.addBody(floor)
   const moving=new Set(),hits=[]
+  let remainder=0
   for(const p of parts){
     if(p.role==='detail')continue
     const half=new Vec3(...['X','Y','Z'].map(a=>Math.max(.065,(p['max'+a]-p['min'+a])*.46)))
@@ -20,15 +29,23 @@ export function impacts(parts,contact){
     world.addBody(body)
     body.addEventListener('collide',e=>{
       if(!p.loose)return
-      const v=Math.abs(e.contact.getImpactVelocityAlongNormal())
-      if(v>3.1)hits.push([p,e.body.part,v])
+      // Cannon recycles contact equations. Snapshot the point on this body
+      // and the outward-facing reaction normal before the next substep.
+      const c=e.contact,v=Math.abs(c.getImpactVelocityAlongNormal())
+      if(v<=3.1)return
+      const first=c.bi===body,r=first?c.ri:c.rj,sign=first?-1:1
+      const mass=1/(body.invMass+e.body.invMass)
+      hits.push([p,e.body.part,v,{
+        x:body.position.x+r.x,y:body.position.y+r.y,z:body.position.z+r.z,
+        nx:c.ni.x*sign,ny:c.ni.y*sign,nz:c.ni.z*sign,energy:.5*mass*v*v
+      }])
     })
   }
   function remove(p){
     if(p.body?.world)world.removeBody(p.body)
     moving.delete(p)
   }
-  function launch(p,x,y,z){
+  function launch(p,x,y,z,strike){
     const b=p.body
     if(!b||!b.world)return
     if(!p.loose){
@@ -39,14 +56,33 @@ export function impacts(parts,contact){
       moving.add(p)
     }
     b.wakeUp()
-    b.velocity.set(x,y,z)
-    b.angularVelocity.set(z*.46,(x-z)*.22,-x*.46)
+    if(strike){
+      // A glancing blow imparts spin about the centre of mass. Limit the
+      // moment arm so a small crate doesn't pinwheel across the entire bay.
+      const r=new Vec3(strike.x-p.x,strike.y-p.y,strike.z-p.z)
+      r.scale(Math.min(.42,.22/Math.max(.001,r.length())),r)
+      b.velocity.setZero()
+      b.angularVelocity.scale(.25,b.angularVelocity)
+      b.applyImpulse(new Vec3(x*b.mass,y*b.mass,z*b.mass),r)
+      const spin=b.angularVelocity.length()
+      if(spin>12)b.angularVelocity.scale(12/spin,b.angularVelocity)
+    }else{
+      b.velocity.set(x,y,z)
+      b.angularVelocity.set(z*.46,(x-z)*.22,-x*.46)
+    }
   }
   function step(dt){
     let active=false
     for(const p of moving)if(p.body.sleepState!==Body.SLEEPING){active=true;break}
     if(!active)return
-    world.step(1/60,dt,10)
+    // World.step(h, elapsed) abandons remaining substeps on a slow frame.
+    // The job already bounds dt to 50 ms. Carry fractions across frames
+    // and advance by at most three fixed ticks, independent of wall time.
+    remainder+=dt
+    while(remainder+1e-10>=fixed){
+      world.step(fixed)
+      remainder-=fixed
+    }
     for(const p of moving){
       const b=p.body
       for(const a of ['x','y','z']){
@@ -57,5 +93,18 @@ export function impacts(parts,contact){
     for(const args of hits)contact(...args)
     hits.length=0
   }
-  return {launch,remove,step,moving}
+  function interpolate(){
+    const alpha=Math.max(0,remainder/fixed)
+    for(const p of moving){
+      const b=p.body
+      if(b.sleepState===Body.SLEEPING){
+        b.interpolatedPosition.copy(b.position)
+        b.interpolatedQuaternion.copy(b.quaternion)
+        continue
+      }
+      b.previousPosition.lerp(b.position,alpha,b.interpolatedPosition)
+      b.previousQuaternion.slerp(b.quaternion,alpha,b.interpolatedQuaternion)
+    }
+  }
+  return {launch,remove,step,moving,interpolate}
 }

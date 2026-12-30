@@ -1,5 +1,5 @@
 import {MATERIALS} from './workshop.js'
-import {impacts} from './impacts.js'
+import {impacts,nearRubble} from './impacts.js'
 
 const {abs,min,max,hypot}=Math
 const clamp=(n,a=0,b=1)=>min(b,max(a,n))
@@ -117,22 +117,49 @@ export function createJob(source,site,options={}){
     s.phase='warning';s.seconds=min(s.seconds,11-stage)
     emit('warning',null)
   }
-  function launch(p,dx,dz,speed,up,verb){
+  function launch(p,dx,dz,speed,up,verb,strike){
     if(p.dead)return
     p.origin=verb
-    physics.launch(p,dx*speed,up,dz*speed)
+    physics.launch(p,dx*speed,up,dz*speed,strike)
     emit('launch',p)
   }
+  const falling=[]
+  function release(p,x,z,final){
+    if(p.dead||p.loose)return
+    if(!p.body){destroy(p,'collapse');return}
+    launch(p,x,z,2,-.7,'collapse')
+    p.rubble=true
+    if(final&&p.role==='roof'){
+      // Pitch into the unsupported end; adjacent rafters peel apart.
+      p.body.angularVelocity.set(z*.53,(p.id%3-1)*.16,-x*.53)
+    }
+  }
   function drop(zone){
+    const final=zone==null
+    // Send the failure across the frame from the cut side, falling back
+    // to the last pier if the player didn't bias the fall.
+    const dx=leanX||(!leanZ&&s.lastPier?Math.sign(s.lastPier.x-site.x):0)
+    const dz=leanZ||(!leanX&&s.lastPier?Math.sign(s.lastPier.z-site.z):0)
+    const length=hypot(dx,dz)||1
     for(const p of parts){
       if(p.dead||p.loose||p.extra||p.role==='cell'||(zone!=null&&p.zone!==zone))continue
       if(zone!=null&&p.minY<2)continue
-      if(!p.body){destroy(p,'collapse');continue}
-      const a=zone==null?leanX:Math.sign(p.x-site.x),b=zone==null?leanZ:Math.sign(p.z-site.z)
-      launch(p,a*.55+(p.x-site.x)*.18,b*.55+(p.z-site.z)*.18,2,-.7,'collapse')
-      p.rubble=true
+      const x=p.x-site.x,z=p.z-site.z
+      if(!final){
+        release(p,Math.sign(x)*.55+x*.18,Math.sign(z)*.55+z*.18,false)
+        continue
+      }
+      const delay=clamp((8-(x*dx+z*dz)/length)/16)*.36
+      const lag=p.role==='roof' ? .13 : p.minY>2 ? .055 : 0
+      const drift=p.role==='roof' ? 1.36 : .84
+      falling.push({p,at:s.time+delay+lag,x:dx/length*drift+x*.14,z:dz/length*drift+z*.14})
     }
-    emit(zone==null?'collapse':'groan',null,{zone})
+    if(final){
+      falling.sort((a,b)=>b.at-a.at)
+      const start=falling.at(-1)?.at??s.time
+      for(const piece of falling)piece.at-=start-s.time
+    }
+    emit(final?'collapse':'groan',null,{zone})
   }
   function destroy(p,verb){
     if(p.dead)return
@@ -159,6 +186,7 @@ export function createJob(source,site,options={}){
     }
     if(p.role!=='support')return
     s.lost++
+    s.lastPier={x:p.x,z:p.z}
     if(s.lost>5&&s.phase==='warning'){
       s.seconds=max(min(s.seconds,1.5),s.seconds-1.5)
       emit('shock',p)
@@ -191,7 +219,7 @@ export function createJob(source,site,options={}){
   }
   function pulse(p,steam,verb){
     const radius=steam?3.5:mods.has('fuse')?6.8:5.7
-    emit(steam?'steam':'blast',p)
+    emit(steam?'steam':'blast',p,{radius})
     for(const q of parts){
       if(q===p||q.dead||q.rubble)continue
       const d=distance(q,p),power=1-d/radius
@@ -215,25 +243,26 @@ export function createJob(source,site,options={}){
       if(!steam)hurt(38*power,'Too close to a tank',p)
     }
   }
-  function onContact(p,q,speed){
+  function onContact(p,q,speed,point){
     if(p.dead||q?.dead||p.cool>s.time)return
     p.cool=s.time+.17
     const verb=p.origin||'kick'
+    const force=min(1.5,speed/10)
+    emit('impact',q||p,{point,power:force,source:p,floor:!q})
+    if(finished())return
     if(p.role==='sand'){
       for(const part of parts)if(distance(part,p)<2.6){part.wet=1;part.heat=0;part.burning=false}
       emit('sand',p);destroy(p,verb);return
     }
     if(!q)return
     if(p.burning||p.vent||verb==='hammer'&&mods.has('brand'))burn(q,1.1,verb)
-    const force=min(1.5,speed/10)
     if(p.role==='cell'&&p.vent) p.vent=min(.12,p.vent)
     if(q.role==='prop'&&!q.loose&&speed>6)
       launch(q,p.body.velocity.x*.08,p.body.velocity.z*.08,speed,2,verb)
     const transfer=q.role==='support'&&q.cut<1 ? .29 : q.role==='safe' ? .52 : 1
     crack(q,force*transfer,q.cut>=1?'cutter':verb)
-    emit('impact',q,{power:force})
   }
-  function act(verb,p,dt=0,dirX=0,dirZ=-dir,charge=0){
+  function act(verb,p,dt=0,dirX=0,dirZ=-dir,charge=0,strike){
     if(finished()||!p||p.dead||p.rubble||distance(p,player)>reach[verb])return false
     if(verb==='torch'){
       begin(p)
@@ -276,7 +305,7 @@ export function createJob(source,site,options={}){
       nextSwing=s.time+(kick ? .44 : .38)
       emit(kick?'kick':'hit',p,{power})
       if(['cell','fuel','prop','sand'].includes(p.role)){
-        launch(p,dirX,dirZ,6+12*power,1.4+power*3,verb)
+        launch(p,dirX,dirZ,6+12*power,1.4+power*3,verb,strike)
         if(p.role==='cell'&&(power>.76||kick&&mods.has('fuse'))||!kick&&mods.has('brand'))burn(p,1,verb)
       }else{
         if(p.role==='safe'&&s.phase==='case')return false
@@ -308,6 +337,10 @@ export function createJob(source,site,options={}){
     physics.step(dt)
     if(finished()){
       if(!s.collapsed&&s.lost>=5){s.collapsed=true;drop()}
+      while(falling.length&&falling.at(-1).at<=s.time){
+        const {p,x,z}=falling.pop()
+        release(p,x,z,true)
+      }
       return
     }
     s.outside=outside()
@@ -319,7 +352,7 @@ export function createJob(source,site,options={}){
     for(const p of parts){
       if(p.dead)continue
       if(p.rubble){
-        if(!p.struck&&p.body.velocity.y<-3&&distance(p,player)<.6){
+        if(!p.struck&&p.body.velocity.y<-3&&nearRubble(p.body,player)){
           p.struck=true;hurt(28,'Crushed by falling debris',p)
         }
         continue
@@ -390,7 +423,7 @@ export function createJob(source,site,options={}){
     }
     if(s.phase==='warning'&&s.lost>=5&&!s.outside){
       const depth=clamp(min(7.25-abs(player.z-site.z),8.2-abs(player.x-site.x))/2.5)
-      hurt(dt*depth*(s.lastCall?29:10),'Stayed under a failing roof',null)
+      hurt(dt*depth*(s.lastCall?24:9),'Stayed under a failing roof',null)
     }
     if(danger>.05)hurt(dt*danger*9,'Caught in the fire',null)
     else if(s.outside)s.life=min(100,s.life+dt*3)
